@@ -34,6 +34,9 @@ describe('OrganizationsController', () => {
   };
 
   const membershipRolesService = {
+    findMyActiveRoleAssignments: jest.fn<
+      (keycloakUserId: string) => Promise<unknown>
+    >(),
     assignRole: jest.fn<
       (
         organizationId: string,
@@ -132,6 +135,29 @@ describe('OrganizationsController', () => {
     );
 
     expect(guards ?? []).not.toContain(OrganizationContextGuard);
+  });
+
+  it('should return only the authenticated user’s dashboard assignments', async () => {
+    const expectedAssignments = [
+      {
+        membershipId: 'membership-1',
+        organizationId: 'organization-1',
+        role: { code: 'SURVEILLANCE_OFFICER' },
+      },
+    ];
+    membershipRolesService.findMyActiveRoleAssignments.mockResolvedValue(
+      expectedAssignments,
+    );
+
+    await expect(
+      controller.findMyDashboardContext({
+        user: { id: 'test-user-123' },
+      }),
+    ).resolves.toEqual(expectedAssignments);
+
+    expect(
+      membershipRolesService.findMyActiveRoleAssignments,
+    ).toHaveBeenCalledWith('test-user-123');
   });
 
   it('should return roles for the verified organization', async () => {

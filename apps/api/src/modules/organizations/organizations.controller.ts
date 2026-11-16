@@ -52,6 +52,15 @@ export class OrganizationsController {
     };
   }
 
+  @Get('my-dashboard-context')
+  findMyDashboardContext(
+    @Req() request: { user: { id: string } },
+  ) {
+    return this.membershipRolesService.findMyActiveRoleAssignments(
+      request.user.id,
+    );
+  }
+
   @Get('context')
   @UseGuards(OrganizationContextGuard)
   getOrganizationContext(

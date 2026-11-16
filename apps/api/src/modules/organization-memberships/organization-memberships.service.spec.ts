@@ -1,4 +1,4 @@
-﻿import {
+import {
   beforeEach,
   describe,
   expect,
@@ -24,10 +24,14 @@ describe('OrganizationMembershipsService', () => {
   const findAndCountMock = jest.fn() as jest.MockedFunction<
     Repository<OrganizationMembership>['findAndCount']
   >;
+  const findMock = jest.fn() as jest.MockedFunction<
+    Repository<OrganizationMembership>['find']
+  >;
 
   const membershipRepository = {
     findOne: findOneMock,
     findAndCount: findAndCountMock,
+    find: findMock,
   };
 
   beforeEach(async () => {
@@ -129,6 +133,117 @@ describe('OrganizationMembershipsService', () => {
     );
   });
 
+  it('should find only the current user active memberships in active organizations', async () => {
+    const joinedAt = new Date('2026-01-01T00:00:00Z');
+
+    findMock.mockResolvedValue([
+      {
+        id: 'membership-1',
+        organizationId: 'organization-1',
+        keycloakUserId: 'user-1',
+        status: MembershipStatus.ACTIVE,
+        joinedAt,
+        createdAt: joinedAt,
+        updatedAt: joinedAt,
+        organization: {
+          id: 'organization-1',
+          name: 'Test Organization',
+          code: 'TEST-ORG',
+          organizationType: 'HEALTH_AUTHORITY',
+          isActive: true,
+          createdAt: joinedAt,
+          updatedAt: joinedAt,
+        },
+      },
+    ]);
+
+    const result = await service.findMyActiveMemberships('user-1');
+
+    expect(result).toEqual({
+      data: [
+        {
+          membershipId: 'membership-1',
+          organizationId: 'organization-1',
+          organization: {
+            id: 'organization-1',
+            name: 'Test Organization',
+            code: 'TEST-ORG',
+            organizationType: 'HEALTH_AUTHORITY',
+          },
+          joinedAt,
+        },
+      ],
+    });
+
+    expect(findMock).toHaveBeenCalledWith({
+      select: {
+        id: true,
+        organizationId: true,
+        joinedAt: true,
+        organization: {
+          id: true,
+          name: true,
+          code: true,
+          organizationType: true,
+        },
+      },
+      where: {
+        keycloakUserId: 'user-1',
+        status: MembershipStatus.ACTIVE,
+        organization: {
+          isActive: true,
+        },
+      },
+      relations: {
+        organization: true,
+      },
+      order: {
+        createdAt: 'ASC',
+      },
+    });
+  });
+
+  it('should return an empty list when the user has no active memberships', async () => {
+    findMock.mockResolvedValue([]);
+
+    await expect(
+      service.findMyActiveMemberships('user-with-no-memberships'),
+    ).resolves.toEqual({
+      data: [],
+    });
+  });
+
+  it('should not expose Keycloak user IDs in the returned memberships', async () => {
+    const joinedAt = new Date('2026-01-01T00:00:00Z');
+
+    findMock.mockResolvedValue([
+      {
+        id: 'membership-1',
+        organizationId: 'organization-1',
+        keycloakUserId: 'private-keycloak-id',
+        status: MembershipStatus.ACTIVE,
+        joinedAt,
+        createdAt: joinedAt,
+        updatedAt: joinedAt,
+        organization: {
+          id: 'organization-1',
+          name: 'Test Organization',
+          code: 'TEST-ORG',
+          organizationType: 'HEALTH_AUTHORITY',
+          isActive: true,
+          createdAt: joinedAt,
+          updatedAt: joinedAt,
+        },
+      },
+    ]);
+
+    const result = await service.findMyActiveMemberships('user-1');
+
+    expect(JSON.stringify(result)).not.toContain('private-keycloak-id');
+    expect(findMock.mock.calls[0][0]?.select).not.toHaveProperty(
+      'keycloakUserId',
+    );
+  });
   it('should list memberships scoped to the requested organization', async () => {
     const memberships: OrganizationMembership[] = [
       {

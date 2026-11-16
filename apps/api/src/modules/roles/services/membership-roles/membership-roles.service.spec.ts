@@ -51,6 +51,8 @@ describe('MembershipRolesService', () => {
     updatedAt: new Date(),
     organization: {
       id: organizationId,
+      name: 'Test Organization',
+      code: 'TEST',
       isActive: true,
     },
   } as OrganizationMembership;
@@ -98,6 +100,9 @@ describe('MembershipRolesService', () => {
   const assignmentRemoveMock = jest.fn<
     (assignment: MembershipRole) => Promise<MembershipRole[]>
   >();
+  const assignmentFindManyMock = jest.fn<
+    (options?: object) => Promise<MembershipRole[]>
+  >();
 
   const auditRecordMock = jest.fn<
     (
@@ -115,6 +120,7 @@ describe('MembershipRolesService', () => {
   } as unknown as Repository<Role>;
 
   const assignmentRepository = {
+    find: assignmentFindManyMock,
     findOne: assignmentFindOneMock,
     create: assignmentCreateMock,
     save: assignmentSaveMock,
@@ -132,6 +138,9 @@ describe('MembershipRolesService', () => {
   >();
 
   const dataSource = {
+    getRepository: jest.fn<
+      (target: unknown) => Repository<MembershipRole>
+    >(),
     transaction: transactionMock,
   } as unknown as DataSource;
 
@@ -145,6 +154,7 @@ describe('MembershipRolesService', () => {
     membershipFindOneMock.mockResolvedValue(membership);
     roleFindOneMock.mockResolvedValue(systemRole);
     assignmentFindOneMock.mockResolvedValue(null);
+    assignmentFindManyMock.mockResolvedValue([]);
 
     assignmentCreateMock.mockImplementation(
       (values) => ({
@@ -164,6 +174,9 @@ describe('MembershipRolesService', () => {
     auditRecordMock.mockResolvedValue({
       id: '66666666-6666-4666-8666-666666666666',
     } as AuditLog);
+    (dataSource.getRepository as jest.Mock).mockReturnValue(
+      assignmentRepository,
+    );
 
     (manager.getRepository as jest.Mock).mockImplementation(
       (entity: unknown) => {
@@ -195,6 +208,52 @@ describe('MembershipRolesService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  it('should return active role assignments for the authenticated user only', async () => {
+    const assignment = {
+      membershipId,
+      membership,
+      role: systemRole,
+    } as MembershipRole;
+
+    assignmentFindManyMock.mockResolvedValue([assignment]);
+
+    await expect(
+      service.findMyActiveRoleAssignments(actorUserId),
+    ).resolves.toEqual([
+      {
+        membershipId,
+        organizationId,
+        organization: {
+          id: organizationId,
+          name: 'Test Organization',
+          code: 'TEST',
+        },
+        role: {
+          id: roleId,
+          name: 'System Administrator',
+          code: 'SYSTEM_ADMIN',
+        },
+      },
+    ]);
+
+    expect(assignmentFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          membership: {
+            keycloakUserId: actorUserId,
+            status: MembershipStatus.ACTIVE,
+            organization: {
+              isActive: true,
+            },
+          },
+          role: {
+            isActive: true,
+          },
+        },
+      }),
+    );
   });
 
   it('should assign an active system role and record an audit event', async () => {
