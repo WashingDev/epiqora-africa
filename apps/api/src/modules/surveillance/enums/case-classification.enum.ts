@@ -1,0 +1,6 @@
+export enum CaseClassification {
+  SUSPECTED = 'SUSPECTED',
+  PROBABLE = 'PROBABLE',
+  CONFIRMED = 'CONFIRMED',
+  DISCARDED = 'DISCARDED',
+}

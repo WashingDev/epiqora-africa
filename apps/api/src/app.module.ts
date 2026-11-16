@@ -8,6 +8,9 @@ import { OrganizationsModule } from './modules/organizations/organizations.modul
 import { AuthModule } from './modules/auth/auth.module';
 import { OrganizationMembershipsModule } from './modules/organization-memberships/organization-memberships.module';
 import { RolesModule } from './modules/roles/roles.module';
+import { GeographyModule } from './modules/geography/geography.module';
+import { DiseasesModule } from './modules/diseases/diseases.module';
+import { SurveillanceModule } from './modules/surveillance/surveillance.module';
 
 @Module({
   imports: [
@@ -43,6 +46,12 @@ import { RolesModule } from './modules/roles/roles.module';
     OrganizationMembershipsModule,
 
     RolesModule,
+
+    GeographyModule,
+
+    DiseasesModule,
+
+    SurveillanceModule,
   ],
   controllers: [AppController],
   providers: [AppService],

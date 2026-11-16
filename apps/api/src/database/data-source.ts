@@ -9,6 +9,12 @@ import { Permission } from '../modules/roles/entities/permission.entity';
 import { MembershipRole } from '../modules/roles/entities/membership-role.entity';
 import { RolePermission } from '../modules/roles/entities/role-permission.entity';
 import { AuditLog } from '../modules/audit-logs/entities/audit-log.entity';
+import { County } from '../modules/geography/entities/county.entity';
+import { SubCounty } from '../modules/geography/entities/sub-county.entity';
+import { DiseaseClassification } from '../modules/diseases/entities/disease-classification.entity';
+import { Disease } from '../modules/diseases/entities/disease.entity';
+import { CaseRecord } from '../modules/surveillance/entities/case-record.entity';
+import { SurveillanceReport } from '../modules/surveillance/entities/surveillance-report.entity';
 
 // Load environment variables from apps/api/.env
 config({ path: '.env' });
@@ -45,6 +51,12 @@ export default new DataSource({
     MembershipRole,
     RolePermission,
     AuditLog,
+    County,
+    SubCounty,
+    DiseaseClassification,
+    Disease,
+    CaseRecord,
+    SurveillanceReport,
   ],
 
   migrations: ['src/database/migrations/*.ts'],
