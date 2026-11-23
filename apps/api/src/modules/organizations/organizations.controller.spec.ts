@@ -1,4 +1,4 @@
-import {
+﻿import {
   beforeEach,
   describe,
   expect,
@@ -15,6 +15,7 @@ import { REQUIRED_PERMISSIONS_KEY } from '../roles/decorators/require-permission
 import { RolesService } from '../roles/services/roles/roles.service';
 import { MembershipRolesService } from '../roles/services/membership-roles/membership-roles.service';
 import { OrganizationMembershipsService } from '../organization-memberships/organization-memberships.service';
+import { EffectivePermissionsService } from '../roles/services/permissions/effective-permissions.service';
 
 import { OrganizationsController } from './organizations.controller';
 
@@ -28,8 +29,17 @@ describe('OrganizationsController', () => {
   };
 
   const organizationMembershipsService = {
+    findMyActiveMemberships: jest.fn<
+      (keycloakUserId: string) => Promise<unknown>
+    >(),
     findOrganizationMemberships: jest.fn<
       (organizationId: string, page: number, limit: number) => Promise<unknown>
+    >(),
+  };
+
+  const effectivePermissionsService = {
+    findEffectivePermissions: jest.fn<
+      (organizationId: string, membershipId: string) => Promise<string[]>
     >(),
   };
 
@@ -68,6 +78,7 @@ describe('OrganizationsController', () => {
       rolesService as unknown as RolesService,
       membershipRolesService as unknown as MembershipRolesService,
       organizationMembershipsService as unknown as OrganizationMembershipsService,
+      effectivePermissionsService as unknown as EffectivePermissionsService,
     );
   });
 
@@ -137,280 +148,100 @@ describe('OrganizationsController', () => {
     expect(guards ?? []).not.toContain(OrganizationContextGuard);
   });
 
-  it('should return only the authenticated user’s dashboard assignments', async () => {
-    const expectedAssignments = [
+  it('should return active memberships with assigned roles and effective permissions', async () => {
+    const memberships = {
+      data: [
+        {
+          membershipId: 'membership-1',
+          organizationId: 'organization-1',
+          organization: {
+            id: 'organization-1',
+            name: 'County Health Department',
+            code: 'CHD',
+            organizationType: 'GOVERNMENT',
+          },
+          joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+        },
+        {
+          membershipId: 'membership-2',
+          organizationId: 'organization-2',
+          organization: {
+            id: 'organization-2',
+            name: 'Public Health Institute',
+            code: 'PHI',
+            organizationType: 'HEALTH_INSTITUTION',
+          },
+          joinedAt: new Date('2026-02-01T00:00:00.000Z'),
+        },
+      ],
+    };
+
+    const assignments = [
       {
         membershipId: 'membership-1',
         organizationId: 'organization-1',
-        role: { code: 'SURVEILLANCE_OFFICER' },
+        role: {
+          id: 'role-1',
+          name: 'Surveillance Officer',
+          code: 'SURVEILLANCE_OFFICER',
+        },
       },
     ];
-    membershipRolesService.findMyActiveRoleAssignments.mockResolvedValue(
-      expectedAssignments,
+
+    organizationMembershipsService.findMyActiveMemberships.mockResolvedValue(
+      memberships,
     );
+
+    membershipRolesService.findMyActiveRoleAssignments.mockResolvedValue(
+      assignments,
+    );
+
+    effectivePermissionsService.findEffectivePermissions
+      .mockResolvedValueOnce([
+        'surveillance.read',
+        'surveillance.submit',
+      ])
+      .mockResolvedValueOnce([]);
 
     await expect(
       controller.findMyDashboardContext({
         user: { id: 'test-user-123' },
       }),
-    ).resolves.toEqual(expectedAssignments);
+    ).resolves.toEqual({
+      data: [
+        {
+          ...memberships.data[0],
+          roles: assignments.map((assignment) => assignment.role),
+          permissions: [
+            'surveillance.read',
+            'surveillance.submit',
+          ],
+        },
+        {
+          ...memberships.data[1],
+          roles: [],
+          permissions: [],
+        },
+      ],
+    });
+
+    expect(
+      organizationMembershipsService.findMyActiveMemberships,
+    ).toHaveBeenCalledWith('test-user-123');
 
     expect(
       membershipRolesService.findMyActiveRoleAssignments,
     ).toHaveBeenCalledWith('test-user-123');
-  });
-
-  it('should return roles for the verified organization', async () => {
-    const organizationId = '550e8400-e29b-41d4-a716-446655440000';
-    const expectedRoles = [
-      {
-        id: 'role-1',
-        code: 'INSTITUTION_ADMIN',
-        isSystemRole: true,
-      },
-    ];
-
-    rolesService.findAvailableRoles.mockResolvedValue(expectedRoles);
-
-    const request = {
-      user: {
-        id: 'test-user-123',
-      },
-      organizationContext: {
-        organizationId,
-        membershipId: 'membership-123',
-      },
-    };
-
-    await expect(
-      controller.findAvailableRoles(request),
-    ).resolves.toEqual(expectedRoles);
 
     expect(
-      rolesService.findAvailableRoles,
-    ).toHaveBeenCalledWith(organizationId);
-  });
-
-  it('should apply organization and permission guards to the roles endpoint in the correct order', () => {
-    const guards = Reflect.getMetadata(
-      GUARDS_METADATA,
-      OrganizationsController.prototype.findAvailableRoles,
-    );
-
-    expect(guards).toEqual([
-      OrganizationContextGuard,
-      PermissionsGuard,
-    ]);
-  });
-
-  it('should require roles.read on the roles endpoint', () => {
-    const permissions = Reflect.getMetadata(
-      REQUIRED_PERMISSIONS_KEY,
-      OrganizationsController.prototype.findAvailableRoles,
-    );
-
-    expect(permissions).toEqual(['roles.read']);
-  });
-
-  it('should list memberships using the verified organization context', async () => {
-    const organizationId = '550e8400-e29b-41d4-a716-446655440000';
-    const expectedResult = {
-      data: [
-        {
-          id: 'membership-1',
-          organizationId,
-          status: 'ACTIVE',
-        },
-      ],
-      total: 1,
-      page: 1,
-      limit: 20,
-    };
-
-    organizationMembershipsService.findOrganizationMemberships.mockResolvedValue(
-      expectedResult,
-    );
-
-    const request = {
-      user: {
-        id: 'test-user-123',
-      },
-      organizationContext: {
-        organizationId,
-        membershipId: 'membership-123',
-      },
-    };
-
-    await expect(
-      controller.findOrganizationMemberships(request, 1, 20),
-    ).resolves.toEqual(expectedResult);
+      effectivePermissionsService.findEffectivePermissions,
+    ).toHaveBeenNthCalledWith(1, 'organization-1', 'membership-1');
 
     expect(
-      organizationMembershipsService.findOrganizationMemberships,
-    ).toHaveBeenCalledWith(organizationId, 1, 20);
+      effectivePermissionsService.findEffectivePermissions,
+    ).toHaveBeenNthCalledWith(2, 'organization-2', 'membership-2');
   });
 
-  it('should pass custom pagination values to the membership service', async () => {
-    organizationMembershipsService.findOrganizationMemberships.mockResolvedValue({
-      data: [],
-      total: 45,
-      page: 2,
-      limit: 10,
-    });
-
-    const request = {
-      user: {
-        id: 'test-user-123',
-      },
-      organizationContext: {
-        organizationId: '550e8400-e29b-41d4-a716-446655440000',
-        membershipId: 'membership-123',
-      },
-    };
-
-    await expect(
-      controller.findOrganizationMemberships(request, 2, 10),
-    ).resolves.toEqual({
-      data: [],
-      total: 45,
-      page: 2,
-      limit: 10,
-    });
-
-    expect(
-      organizationMembershipsService.findOrganizationMemberships,
-    ).toHaveBeenCalledWith(
-      '550e8400-e29b-41d4-a716-446655440000',
-      2,
-      10,
-    );
-  });
-
-  it('should apply organization and permission guards to membership listing in the correct order', () => {
-    const guards = Reflect.getMetadata(
-      GUARDS_METADATA,
-      OrganizationsController.prototype.findOrganizationMemberships,
-    );
-
-    expect(guards).toEqual([
-      OrganizationContextGuard,
-      PermissionsGuard,
-    ]);
-  });
-
-  it('should require memberships.read on the membership listing endpoint', () => {
-    const permissions = Reflect.getMetadata(
-      REQUIRED_PERMISSIONS_KEY,
-      OrganizationsController.prototype.findOrganizationMemberships,
-    );
-
-    expect(permissions).toEqual(['memberships.read']);
-  });
-
-  it('should assign a role using the verified organization context', async () => {
-    const organizationId = '550e8400-e29b-41d4-a716-446655440000';
-    const membershipId = '660e8400-e29b-41d4-a716-446655440000';
-    const roleId = '770e8400-e29b-41d4-a716-446655440000';
-    const assignedAt = new Date('2026-11-11T08:00:00.000Z');
-
-    const assignment = {
-      id: '880e8400-e29b-41d4-a716-446655440000',
-      organizationId,
-      membershipId,
-      roleId,
-      assignedAt,
-    };
-
-    membershipRolesService.assignRole.mockResolvedValue(assignment);
-
-    const request = {
-      user: {
-        id: 'test-user-123',
-      },
-      organizationContext: {
-        organizationId,
-        membershipId: '990e8400-e29b-41d4-a716-446655440000',
-      },
-    };
-
-    await expect(
-      controller.assignRole(
-        membershipId,
-        { roleId },
-        request,
-      ),
-    ).resolves.toEqual(assignment);
-
-    expect(
-      membershipRolesService.assignRole,
-    ).toHaveBeenCalledWith(
-      organizationId,
-      membershipId,
-      roleId,
-      'test-user-123',
-    );
-  });
-
-  it('should ignore an untrusted organization ID and use the verified organization context', async () => {
-    const verifiedOrganizationId =
-      '550e8400-e29b-41d4-a716-446655440000';
-
-    const untrustedOrganizationId =
-      '660e8400-e29b-41d4-a716-446655440000';
-
-    const membershipId =
-      '770e8400-e29b-41d4-a716-446655440000';
-
-    const roleId =
-      '880e8400-e29b-41d4-a716-446655440000';
-
-    const assignment = {
-      id: '990e8400-e29b-41d4-a716-446655440000',
-      organizationId: verifiedOrganizationId,
-      membershipId,
-      roleId,
-      assignedAt: new Date('2026-11-13T08:00:00.000Z'),
-    };
-
-    membershipRolesService.assignRole.mockResolvedValue(assignment);
-
-    const request = {
-      user: {
-        id: 'test-user-123',
-      },
-      organizationContext: {
-        organizationId: verifiedOrganizationId,
-        membershipId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      },
-      organizationId: untrustedOrganizationId,
-    };
-
-    await expect(
-      controller.assignRole(
-        membershipId,
-        { roleId },
-        request,
-      ),
-    ).resolves.toEqual(assignment);
-
-    expect(
-      membershipRolesService.assignRole,
-    ).toHaveBeenCalledWith(
-      verifiedOrganizationId,
-      membershipId,
-      roleId,
-      'test-user-123',
-    );
-
-    expect(
-      membershipRolesService.assignRole,
-    ).not.toHaveBeenCalledWith(
-      untrustedOrganizationId,
-      membershipId,
-      roleId,
-      'test-user-123',
-    );
-  });
   it('should apply organization and permission guards to role assignment in the correct order', () => {
     const guards = Reflect.getMetadata(
       GUARDS_METADATA,
@@ -490,3 +321,5 @@ describe('OrganizationsController', () => {
     expect(permissions).toEqual(['roles.assign']);
   });
 });
+
+

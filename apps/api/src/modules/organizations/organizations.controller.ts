@@ -1,4 +1,4 @@
-import {
+﻿import {
   Body,
   Controller,
   DefaultValuePipe,
@@ -24,6 +24,7 @@ import { RequirePermissions } from '../roles/decorators/require-permissions.deco
 import { RolesService } from '../roles/services/roles/roles.service';
 import { MembershipRolesService } from '../roles/services/membership-roles/membership-roles.service';
 import { AssignRoleDto } from '../roles/dto/assign-role.dto';
+import { EffectivePermissionsService } from '../roles/services/permissions/effective-permissions.service';
 
 interface AuthenticatedOrganizationRequest {
   user: {
@@ -39,6 +40,7 @@ export class OrganizationsController {
     private readonly rolesService: RolesService,
     private readonly membershipRolesService: MembershipRolesService,
     private readonly organizationMembershipsService: OrganizationMembershipsService,
+    private readonly effectivePermissionsService: EffectivePermissionsService,
   ) {}
 
   @Get('auth-check')
@@ -53,14 +55,42 @@ export class OrganizationsController {
   }
 
   @Get('my-dashboard-context')
-  findMyDashboardContext(
+  async findMyDashboardContext(
     @Req() request: { user: { id: string } },
   ) {
-    return this.membershipRolesService.findMyActiveRoleAssignments(
-      request.user.id,
-    );
-  }
+    const userId = request.user.id;
 
+    const [membershipsResult, assignments] = await Promise.all([
+      this.organizationMembershipsService.findMyActiveMemberships(userId),
+      this.membershipRolesService.findMyActiveRoleAssignments(userId),
+    ]);
+
+    const data = await Promise.all(
+      membershipsResult.data.map(async (membership) => {
+        const assignedRoles = assignments
+          .filter(
+            (assignment) =>
+              assignment.membershipId === membership.membershipId &&
+              assignment.organizationId === membership.organizationId,
+          )
+          .map((assignment) => assignment.role);
+
+        const permissions =
+          await this.effectivePermissionsService.findEffectivePermissions(
+            membership.organizationId,
+            membership.membershipId,
+          );
+
+        return {
+          ...membership,
+          roles: assignedRoles,
+          permissions,
+        };
+      }),
+    );
+
+    return { data };
+  }
   @Get('context')
   @UseGuards(OrganizationContextGuard)
   getOrganizationContext(
@@ -144,3 +174,4 @@ export class OrganizationsController {
     };
   }
 }
+

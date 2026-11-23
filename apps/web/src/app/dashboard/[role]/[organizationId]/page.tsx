@@ -1,29 +1,30 @@
-import { Suspense } from "react";
-import { notFound } from "next/navigation";
-import DashboardWorkspace from "../../../dashboard-workspace";
-import { isDashboardSlug } from "../../../dashboard-config";
+﻿import { Suspense } from "react";
+import { redirect } from "next/navigation";
 
-export default function DashboardPage({
+export default function LegacyDashboardPage({
   params,
 }: {
   params: Promise<{ role: string; organizationId: string }>;
 }) {
   return (
-    <Suspense fallback={<div className="dashboard-route-loading">Loading your dashboard…</div>}>
-      <ResolvedDashboardPage params={params} />
+    <Suspense
+      fallback={
+        <div className="dashboard-route-loading">
+          Redirecting to organization workspace...
+        </div>
+      }
+    >
+      <ResolvedLegacyDashboardPage params={params} />
     </Suspense>
   );
 }
 
-async function ResolvedDashboardPage({
+async function ResolvedLegacyDashboardPage({
   params,
 }: {
   params: Promise<{ role: string; organizationId: string }>;
-}) {
-  const { role, organizationId } = await params;
-  if (!isDashboardSlug(role)) {
-    notFound();
-  }
+}): Promise<null> {
+  const { organizationId } = await params;
 
-  return <DashboardWorkspace role={role} organizationId={organizationId} />;
+  redirect(`/dashboard/org/${encodeURIComponent(organizationId)}`);
 }
