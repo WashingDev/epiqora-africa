@@ -1,4 +1,4 @@
-import {
+﻿import {
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -86,6 +86,65 @@ export class MembershipRolesService {
    *
    * The role assignment and audit event are committed atomically.
    */
+
+  async findMyActiveRoleAssignmentsByUserId(userId: string) {
+    const assignments = await this.dataSource
+      .getRepository(MembershipRole)
+      .find({
+        select: {
+          membership: {
+            id: true,
+            organizationId: true,
+            organization: {
+              id: true,
+              name: true,
+              code: true,
+            },
+          },
+          role: {
+            id: true,
+            name: true,
+            code: true,
+          },
+        },
+        where: {
+          membership: {
+            userId,
+            status: MembershipStatus.ACTIVE,
+            organization: {
+              isActive: true,
+            },
+          },
+          role: {
+            isActive: true,
+          },
+        },
+        relations: {
+          membership: {
+            organization: true,
+          },
+          role: true,
+        },
+        order: {
+          assignedAt: 'ASC',
+        },
+      });
+
+    return assignments.map((assignment) => ({
+      membershipId: assignment.membership.id,
+      organizationId: assignment.membership.organizationId,
+      organization: {
+        id: assignment.membership.organization.id,
+        name: assignment.membership.organization.name,
+        code: assignment.membership.organization.code,
+      },
+      role: {
+        id: assignment.role.id,
+        name: assignment.role.name,
+        code: assignment.role.code,
+      },
+    }));
+  }
   async assignRole(
     organizationId: string,
     membershipId: string,

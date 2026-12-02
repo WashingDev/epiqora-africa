@@ -1,4 +1,4 @@
-﻿import 'reflect-metadata';
+import 'reflect-metadata';
 import { config } from 'dotenv';
 import { DataSource } from 'typeorm';
 
@@ -15,6 +15,10 @@ import { DiseaseClassification } from '../modules/diseases/entities/disease-clas
 import { Disease } from '../modules/diseases/entities/disease.entity';
 import { CaseRecord } from '../modules/surveillance/entities/case-record.entity';
 import { SurveillanceReport } from '../modules/surveillance/entities/surveillance-report.entity';
+import { User } from '../modules/auth/entities/user.entity';
+import { Session } from '../modules/auth/entities/session.entity';
+import { Invitation } from '../modules/auth/entities/invitation.entity';
+import { PasswordSetupToken } from '../modules/auth/entities/password-setup-token.entity';
 
 // Load environment variables from apps/api/.env
 config({ path: '.env' });
@@ -57,9 +61,13 @@ export default new DataSource({
     Disease,
     CaseRecord,
     SurveillanceReport,
+    User,
+    Session,
+    Invitation,
+    PasswordSetupToken,
   ],
 
-  migrations: ['src/database/migrations/*.ts'],
+  migrations: [__dirname + '/migrations/*{.ts,.js}'],
 
   synchronize: false,
   migrationsRun: false,

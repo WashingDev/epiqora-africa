@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import {
   createContext,
@@ -28,7 +28,7 @@ function getRedirectUri() {
   const baseUrl =
     process.env.NEXT_PUBLIC_WEB_URL?.replace(/\/+$/, "") ??
     window.location.origin;
-  return `${baseUrl}/`;
+  return `${baseUrl}/login`;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

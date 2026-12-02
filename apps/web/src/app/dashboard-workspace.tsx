@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -78,7 +78,7 @@ export default function DashboardWorkspace({ organizationId }: Props) {
     }
 
     if (status !== "authenticated") {
-      router.replace("/");
+      router.replace("/login");
       return;
     }
 
@@ -101,7 +101,7 @@ export default function DashboardWorkspace({ organizationId }: Props) {
         );
 
         if (!assignment) {
-          router.replace("/");
+          router.replace("/login");
           return;
         }
 
@@ -187,7 +187,7 @@ export default function DashboardWorkspace({ organizationId }: Props) {
         action={
           <button
             className="auth-secondary-button"
-            onClick={() => router.replace("/")}
+            onClick={() => router.replace("/login")}
           >
             Return to sign in
           </button>

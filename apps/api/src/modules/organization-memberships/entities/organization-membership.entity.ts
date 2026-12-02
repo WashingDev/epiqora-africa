@@ -11,6 +11,7 @@ import {
 } from 'typeorm';
 
 import { Organization } from '../../organizations/entities/organization.entity';
+import { User } from '../../auth/entities/user.entity';
 import { MembershipStatus } from '../enums/membership-status.enum';
 
 @Entity({ name: 'organization_memberships' })
@@ -19,6 +20,7 @@ import { MembershipStatus } from '../enums/membership-status.enum';
   ['organizationId', 'keycloakUserId'],
   { unique: true },
 )
+@Index('UQ_org_memberships_org_user_id', ['organizationId', 'userId'], { unique: true, where: '"user_id" IS NOT NULL' })
 @Unique(
   'UQ_org_memberships_id_organization',
   ['id', 'organizationId'],
@@ -34,8 +36,20 @@ export class OrganizationMembership {
   @JoinColumn({ name: 'organization_id' })
   organization: Organization;
 
-  @Column({ name: 'keycloak_user_id', type: 'varchar', length: 255 })
-  keycloakUserId: string;
+  @Column({
+    name: 'keycloak_user_id',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
+  keycloakUserId: string | null;
+
+  @Column({ name: 'user_id', type: 'uuid', nullable: true })
+  userId: string | null;
+
+  @ManyToOne(() => User, { nullable: true, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'user_id' })
+  user: User | null;
 
   @Column({
     type: 'enum',

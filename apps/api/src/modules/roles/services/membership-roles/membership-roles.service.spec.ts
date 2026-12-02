@@ -1,4 +1,4 @@
-﻿import {
+import {
   beforeEach,
   describe,
   expect,
@@ -256,6 +256,61 @@ describe('MembershipRolesService', () => {
     );
   });
 
+  it('should return active role assignments for a native user', async () => {
+    const assignment = {
+      id: 'assignment-native',
+      membershipId,
+      organizationId,
+      organization: membership.organization,
+      roleId,
+      assignedAt: new Date('2026-01-01T00:00:00Z'),
+      membership: {
+        ...membership,
+        userId: actorUserId,
+        keycloakUserId: null,
+        user: null,
+      },
+      role: systemRole,
+    } as MembershipRole;
+
+    assignmentFindManyMock.mockResolvedValue([assignment]);
+
+    await expect(
+      service.findMyActiveRoleAssignmentsByUserId(actorUserId),
+    ).resolves.toEqual([
+      {
+        membershipId,
+        organizationId,
+        organization: {
+          id: organizationId,
+          name: 'Test Organization',
+          code: 'TEST',
+        },
+        role: {
+          id: roleId,
+          name: 'System Administrator',
+          code: 'SYSTEM_ADMIN',
+        },
+      },
+    ]);
+
+    expect(assignmentFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          membership: {
+            userId: actorUserId,
+            status: MembershipStatus.ACTIVE,
+            organization: {
+              isActive: true,
+            },
+          },
+          role: {
+            isActive: true,
+          },
+        },
+      }),
+    );
+  });
   it('should assign an active system role and record an audit event', async () => {
     const result = await service.assignRole(
       organizationId,

@@ -71,6 +71,8 @@ describe('OrganizationMembershipsService', () => {
       id: 'membership-1',
       organizationId: 'organization-1',
       keycloakUserId: 'user-1',
+      userId: null,
+      user: null,
       status: MembershipStatus.ACTIVE,
       joinedAt: new Date('2026-01-01T00:00:00Z'),
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -139,6 +141,8 @@ describe('OrganizationMembershipsService', () => {
     findMock.mockResolvedValue([
       {
         id: 'membership-1',
+        userId: null,
+        user: null,
         organizationId: 'organization-1',
         keycloakUserId: 'user-1',
         status: MembershipStatus.ACTIVE,
@@ -221,6 +225,8 @@ describe('OrganizationMembershipsService', () => {
         id: 'membership-1',
         organizationId: 'organization-1',
         keycloakUserId: 'private-keycloak-id',
+        userId: null,
+        user: null,
         status: MembershipStatus.ACTIVE,
         joinedAt,
         createdAt: joinedAt,
@@ -244,10 +250,104 @@ describe('OrganizationMembershipsService', () => {
       'keycloakUserId',
     );
   });
+  it("should find a native user's active membership", async () => {
+    findOneMock.mockResolvedValue({
+      ...{
+        id: 'membership-native',
+        organizationId: 'organization-1',
+        userId: 'native-user-1',
+        keycloakUserId: null,
+        user: null,
+        status: MembershipStatus.ACTIVE,
+        joinedAt: new Date('2026-01-01T00:00:00Z'),
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        updatedAt: new Date('2026-01-01T00:00:00Z'),
+        organization: {
+          id: 'organization-1',
+          name: 'Test Organization',
+          code: 'TEST-ORG',
+          organizationType: 'HEALTH_AUTHORITY',
+          isActive: true,
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      },
+      userId: 'native-user-1',
+      keycloakUserId: null,
+        user: null,
+    } as OrganizationMembership);
+
+    await service.findActiveMembershipByUserId(
+      'organization-1',
+      'native-user-1',
+    );
+
+    expect(findOneMock).toHaveBeenCalledWith({
+      where: {
+        organizationId: 'organization-1',
+        userId: 'native-user-1',
+        status: MembershipStatus.ACTIVE,
+        organization: {
+          isActive: true,
+        },
+      },
+      relations: {
+        organization: true,
+      },
+    });
+  });
+
+  it("should find only a native user's active memberships", async () => {
+    const joinedAt = new Date('2026-01-01T00:00:00Z');
+
+    findMock.mockResolvedValue([
+      {
+        id: 'membership-native',
+        organizationId: 'organization-1',
+        userId: 'native-user-1',
+        keycloakUserId: null,
+        user: null,
+        status: MembershipStatus.ACTIVE,
+        joinedAt,
+        createdAt: joinedAt,
+        updatedAt: joinedAt,
+        organization: {
+          id: 'organization-1',
+          name: 'Test Organization',
+          code: 'TEST-ORG',
+          organizationType: 'HEALTH_AUTHORITY',
+          isActive: true,
+          createdAt: joinedAt,
+          updatedAt: joinedAt,
+        },
+      } as OrganizationMembership,
+    ]);
+
+    const result = await service.findMyActiveMembershipsByUserId(
+      'native-user-1',
+    );
+
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0].membershipId).toBe('membership-native');
+
+    expect(findMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: 'native-user-1',
+          status: MembershipStatus.ACTIVE,
+          organization: {
+            isActive: true,
+          },
+        },
+      }),
+    );
+  });
   it('should list memberships scoped to the requested organization', async () => {
     const memberships: OrganizationMembership[] = [
       {
         id: 'membership-1',
+        userId: null,
+        user: null,
         organizationId: 'organization-1',
         keycloakUserId: 'user-1',
         status: MembershipStatus.ACTIVE,

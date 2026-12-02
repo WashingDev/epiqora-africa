@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+﻿import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
@@ -46,6 +46,68 @@ export class OrganizationMembershipsService {
       },
       where: {
         keycloakUserId,
+        status: MembershipStatus.ACTIVE,
+        organization: {
+          isActive: true,
+        },
+      },
+      relations: {
+        organization: true,
+      },
+      order: {
+        createdAt: 'ASC',
+      },
+    });
+
+    return {
+      data: memberships.map((membership) => ({
+        membershipId: membership.id,
+        organizationId: membership.organizationId,
+        organization: {
+          id: membership.organization.id,
+          name: membership.organization.name,
+          code: membership.organization.code,
+          organizationType: membership.organization.organizationType,
+        },
+        joinedAt: membership.joinedAt,
+      })),
+    };
+  }
+
+  async findActiveMembershipByUserId(
+    organizationId: string,
+    userId: string,
+  ): Promise<OrganizationMembership | null> {
+    return this.membershipRepository.findOne({
+      where: {
+        organizationId,
+        userId,
+        status: MembershipStatus.ACTIVE,
+        organization: {
+          isActive: true,
+        },
+      },
+      relations: {
+        organization: true,
+      },
+    });
+  }
+
+  async findMyActiveMembershipsByUserId(userId: string) {
+    const memberships = await this.membershipRepository.find({
+      select: {
+        id: true,
+        organizationId: true,
+        joinedAt: true,
+        organization: {
+          id: true,
+          name: true,
+          code: true,
+          organizationType: true,
+        },
+      },
+      where: {
+        userId,
         status: MembershipStatus.ACTIVE,
         organization: {
           isActive: true,
