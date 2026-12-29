@@ -11,17 +11,19 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
+import { NativeSessionGuard } from '../auth/guards/native-session/native-session.guard';
+import { CsrfGuard } from '../auth/guards/csrf/csrf.guard';
 import {
-  OrganizationContextGuard,
-  type OrganizationRequestContext,
-} from '../organization-memberships/guards/organization-context/organization-context.guard';
+  NativeOrganizationContextGuard,
+  type NativeOrganizationContext,
+} from '../auth/guards/native-organization-context/native-organization-context.guard';
 import { PermissionsGuard } from '../roles/guards/permissions/permissions.guard';
 import { RequirePermissions } from '../roles/decorators/require-permissions.decorator';
 import { CaseRecordsService } from './case-records.service';
 import { SurveillanceReportsService } from './surveillance-reports.service';
 import { CreateCaseRecordDto } from './dto/create-case-record.dto';
 import { UpdateCaseRecordDto } from './dto/update-case-record.dto';
+import { ReviewCaseRecordDto } from './dto/review-case-record.dto';
 import { QueryCaseRecordsDto } from './dto/query-case-records.dto';
 import { CreateSurveillanceReportDto } from './dto/create-surveillance-report.dto';
 import { ReviewSurveillanceReportDto } from './dto/review-surveillance-report.dto';
@@ -30,12 +32,13 @@ import { QuerySurveillanceReportsDto } from './dto/query-surveillance-reports.dt
 interface AuthenticatedOrganizationRequest {
   user: {
     id: string;
+    email?: string;
   };
-  organizationContext: OrganizationRequestContext;
+  organizationContext: NativeOrganizationContext;
 }
 
 @Controller('surveillance')
-@UseGuards(JwtAuthGuard, OrganizationContextGuard, PermissionsGuard)
+@UseGuards(NativeSessionGuard, NativeOrganizationContextGuard, PermissionsGuard)
 export class SurveillanceController {
   constructor(
     private readonly caseRecordsService: CaseRecordsService,
@@ -59,6 +62,7 @@ export class SurveillanceController {
   }
 
   @Post('cases')
+  @UseGuards(CsrfGuard)
   @RequirePermissions('surveillance.submit')
   createCase(
     @Req() request: AuthenticatedOrganizationRequest,
@@ -87,6 +91,7 @@ export class SurveillanceController {
   }
 
   @Patch('cases/:id')
+  @UseGuards(CsrfGuard)
   @RequirePermissions('surveillance.submit')
   updateCase(
     @Req() request: AuthenticatedOrganizationRequest,
@@ -104,6 +109,24 @@ export class SurveillanceController {
     );
   }
 
+  @Patch('cases/:id/review')
+  @UseGuards(CsrfGuard)
+  @RequirePermissions('data_quality.review')
+  reviewCase(
+    @Req() request: AuthenticatedOrganizationRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewCaseRecordDto,
+  ) {
+    return this.caseRecordsService.reviewCaseRecord(
+      request.organizationContext.organizationId,
+      id,
+      dto,
+      {
+        userId: request.user.id,
+        membershipId: request.organizationContext.membershipId,
+      },
+    );
+  }
   // ==========================================
   // PERIODIC SURVEILLANCE REPORTS (IDSR)
   // ==========================================
@@ -121,6 +144,7 @@ export class SurveillanceController {
   }
 
   @Post('reports')
+  @UseGuards(CsrfGuard)
   @RequirePermissions('surveillance.submit')
   createReport(
     @Req() request: AuthenticatedOrganizationRequest,
@@ -149,6 +173,7 @@ export class SurveillanceController {
   }
 
   @Patch('reports/:id/review')
+  @UseGuards(CsrfGuard)
   @RequirePermissions('data_quality.review')
   reviewReport(
     @Req() request: AuthenticatedOrganizationRequest,

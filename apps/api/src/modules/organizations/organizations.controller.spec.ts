@@ -1,4 +1,5 @@
-﻿import {
+﻿
+import {
   beforeEach,
   describe,
   expect,
@@ -8,8 +9,9 @@
 
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 
-import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
-import { OrganizationContextGuard } from '../organization-memberships/guards/organization-context/organization-context.guard';
+import { NativeSessionGuard } from '../auth/guards/native-session/native-session.guard';
+import { CsrfGuard } from '../auth/guards/csrf/csrf.guard';
+import { NativeOrganizationContextGuard } from '../auth/guards/native-organization-context/native-organization-context.guard';
 import { PermissionsGuard } from '../roles/guards/permissions/permissions.guard';
 import { REQUIRED_PERMISSIONS_KEY } from '../roles/decorators/require-permissions.decorator';
 import { RolesService } from '../roles/services/roles/roles.service';
@@ -29,8 +31,8 @@ describe('OrganizationsController', () => {
   };
 
   const organizationMembershipsService = {
-    findMyActiveMemberships: jest.fn<
-      (keycloakUserId: string) => Promise<unknown>
+    findMyActiveMembershipsByUserId: jest.fn<
+      (userId: string) => Promise<unknown>
     >(),
     findOrganizationMemberships: jest.fn<
       (organizationId: string, page: number, limit: number) => Promise<unknown>
@@ -44,8 +46,11 @@ describe('OrganizationsController', () => {
   };
 
   const membershipRolesService = {
-    findMyActiveRoleAssignments: jest.fn<
-      (keycloakUserId: string) => Promise<unknown>
+    findMyActiveRoleAssignmentsByUserId: jest.fn<
+      (userId: string) => Promise<unknown>
+    >(),
+    findOrganizationRoleAssignments: jest.fn<
+      (organizationId: string) => Promise<unknown>
     >(),
     assignRole: jest.fn<
       (
@@ -100,13 +105,13 @@ describe('OrganizationsController', () => {
     });
   });
 
-  it('should apply JwtAuthGuard to the controller', () => {
+  it('should apply NativeSessionGuard to the controller', () => {
     const guards = Reflect.getMetadata(
       GUARDS_METADATA,
       OrganizationsController,
     );
 
-    expect(guards).toContain(JwtAuthGuard);
+    expect(guards).toContain(NativeSessionGuard);
   });
 
   it('should return the verified organization context', () => {
@@ -130,22 +135,22 @@ describe('OrganizationsController', () => {
     });
   });
 
-  it('should apply OrganizationContextGuard to the context endpoint', () => {
+  it('should apply NativeOrganizationContextGuard to the context endpoint', () => {
     const guards = Reflect.getMetadata(
       GUARDS_METADATA,
       OrganizationsController.prototype.getOrganizationContext,
     );
 
-    expect(guards).toContain(OrganizationContextGuard);
+    expect(guards).toContain(NativeOrganizationContextGuard);
   });
 
-  it('should not apply OrganizationContextGuard to the authentication-check endpoint', () => {
+  it('should not apply NativeOrganizationContextGuard to the authentication-check endpoint', () => {
     const guards = Reflect.getMetadata(
       GUARDS_METADATA,
       OrganizationsController.prototype.checkAuthentication,
     );
 
-    expect(guards ?? []).not.toContain(OrganizationContextGuard);
+    expect(guards ?? []).not.toContain(NativeOrganizationContextGuard);
   });
 
   it('should return active memberships with assigned roles and effective permissions', async () => {
@@ -188,11 +193,11 @@ describe('OrganizationsController', () => {
       },
     ];
 
-    organizationMembershipsService.findMyActiveMemberships.mockResolvedValue(
+    organizationMembershipsService.findMyActiveMembershipsByUserId.mockResolvedValue(
       memberships,
     );
 
-    membershipRolesService.findMyActiveRoleAssignments.mockResolvedValue(
+    membershipRolesService.findMyActiveRoleAssignmentsByUserId.mockResolvedValue(
       assignments,
     );
 
@@ -226,11 +231,11 @@ describe('OrganizationsController', () => {
     });
 
     expect(
-      organizationMembershipsService.findMyActiveMemberships,
+      organizationMembershipsService.findMyActiveMembershipsByUserId,
     ).toHaveBeenCalledWith('test-user-123');
 
     expect(
-      membershipRolesService.findMyActiveRoleAssignments,
+      membershipRolesService.findMyActiveRoleAssignmentsByUserId,
     ).toHaveBeenCalledWith('test-user-123');
 
     expect(
@@ -242,14 +247,77 @@ describe('OrganizationsController', () => {
     ).toHaveBeenNthCalledWith(2, 'organization-2', 'membership-2');
   });
 
-  it('should apply organization and permission guards to role assignment in the correct order', () => {
+  it('should return role assignments for the verified organization', async () => {
+    const organizationId =
+      '550e8400-e29b-41d4-a716-446655440000';
+
+    const assignments = [
+      {
+        id: 'assignment-123',
+        organizationId,
+        membershipId: 'membership-123',
+        roleId: 'role-123',
+        role: {
+          id: 'role-123',
+          name: 'Public Health Analyst',
+          code: 'PUBLIC_HEALTH_ANALYST',
+        },
+      },
+    ];
+
+    membershipRolesService.findOrganizationRoleAssignments.mockResolvedValue(
+      assignments,
+    );
+
+    const request = {
+      user: {
+        id: 'test-user-123',
+      },
+      organizationContext: {
+        organizationId,
+        membershipId: 'current-membership-123',
+      },
+    };
+
+    await expect(
+      controller.findOrganizationRoleAssignments(request),
+    ).resolves.toEqual(assignments);
+
+    expect(
+      membershipRolesService.findOrganizationRoleAssignments,
+    ).toHaveBeenCalledWith(organizationId);
+  });
+
+  it('should apply organization context and permission guards to role assignment listing', () => {
+    const guards = Reflect.getMetadata(
+      GUARDS_METADATA,
+      OrganizationsController.prototype.findOrganizationRoleAssignments,
+    );
+
+    expect(guards).toEqual([
+      NativeOrganizationContextGuard,
+      PermissionsGuard,
+    ]);
+  });
+
+  it('should require roles.read to list organization role assignments', () => {
+    const permissions = Reflect.getMetadata(
+      REQUIRED_PERMISSIONS_KEY,
+      OrganizationsController.prototype.findOrganizationRoleAssignments,
+    );
+
+    expect(permissions).toEqual(['roles.read']);
+  });
+
+  it('should apply CSRF, organization, and permission guards to role assignment in the correct order', () => {
     const guards = Reflect.getMetadata(
       GUARDS_METADATA,
       OrganizationsController.prototype.assignRole,
     );
 
     expect(guards).toEqual([
-      OrganizationContextGuard,
+      CsrfGuard,
+      NativeOrganizationContextGuard,
       PermissionsGuard,
     ]);
   });
@@ -300,14 +368,15 @@ describe('OrganizationsController', () => {
     );
   });
 
-  it('should apply organization and permission guards to role removal in the correct order', () => {
+  it('should apply CSRF, organization, and permission guards to role removal in the correct order', () => {
     const guards = Reflect.getMetadata(
       GUARDS_METADATA,
       OrganizationsController.prototype.removeRole,
     );
 
     expect(guards).toEqual([
-      OrganizationContextGuard,
+      CsrfGuard,
+      NativeOrganizationContextGuard,
       PermissionsGuard,
     ]);
   });
@@ -321,5 +390,3 @@ describe('OrganizationsController', () => {
     expect(permissions).toEqual(['roles.assign']);
   });
 });
-
-

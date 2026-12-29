@@ -16,12 +16,11 @@ import {
 } from "./api-client";
 
 type Props = {
-  token: string;
   organizationId: string;
   permissions: string[];
 };
 
-export default function ReportsWorkspace({ token, organizationId, permissions }: Props) {
+export default function ReportsWorkspace({ organizationId, permissions }: Props) {
   const canSubmit = permissions.includes("surveillance.submit");
   const canReview = permissions.includes("data_quality.review");
 
@@ -32,6 +31,7 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
 
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [periodTypeFilter, setPeriodTypeFilter] = useState<string>("");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const [diseases, setDiseases] = useState<Disease[]>([]);
   const [counties, setCounties] = useState<County[]>([]);
@@ -70,12 +70,12 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
       setError("");
       try {
         const [repRes, disRes, couRes] = await Promise.all([
-          fetchSurveillanceReports(token, organizationId, {
+          fetchSurveillanceReports(organizationId, {
             status: statusFilter || undefined,
             periodType: periodTypeFilter || undefined,
           }),
-          fetchDiseases(token).catch(() => []),
-          fetchCounties(token).catch(() => []),
+          fetchDiseases().catch(() => []),
+          fetchCounties().catch(() => []),
         ]);
         if (active) {
           setReports(repRes.items || []);
@@ -95,7 +95,7 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
     return () => {
       active = false;
     };
-  }, [token, organizationId, statusFilter, periodTypeFilter]);
+  }, [organizationId, statusFilter, periodTypeFilter]);
 
   async function handleCountyChange(countyId: string) {
     setCreateForm((prev) => ({ ...prev, countyId, subCountyId: "" }));
@@ -104,7 +104,7 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
       return;
     }
     try {
-      const subs = await fetchSubCounties(token, countyId);
+      const subs = await fetchSubCounties(countyId);
       setSubCounties(subs);
     } catch {
       setSubCounties([]);
@@ -120,7 +120,7 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
     setCreateSubmitting(true);
     setCreateError("");
     try {
-      const newReport = await createSurveillanceReport(token, organizationId, {
+      const newReport = await createSurveillanceReport(organizationId, {
         ...createForm,
         subCountyId: createForm.subCountyId || undefined,
         facilityName: createForm.facilityName || undefined,
@@ -151,7 +151,7 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
     setReviewSubmitting(true);
     setReviewError("");
     try {
-      const updated = await reviewSurveillanceReport(token, organizationId, reviewingReport.id, {
+      const updated = await reviewSurveillanceReport(organizationId, reviewingReport.id, {
         status: reviewStatus,
         rejectionReason: reviewStatus === "REJECTED" ? rejectionReason : undefined,
         notes: reviewNotes || undefined,
@@ -170,6 +170,17 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
   const verifiedCount = reports.filter((r) => r.status === "VERIFIED").length;
   const pendingCount = reports.filter((r) => r.status === "SUBMITTED").length;
   const rejectedCount = reports.filter((r) => r.status === "REJECTED").length;
+
+  const filteredReports = reports.filter((r) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.trim().toLowerCase();
+    return (
+      (r.disease?.name && r.disease.name.toLowerCase().includes(q)) ||
+      (r.county?.name && r.county.name.toLowerCase().includes(q)) ||
+      (r.subCounty?.name && r.subCounty.name.toLowerCase().includes(q)) ||
+      `${r.periodYear}`.includes(q)
+    );
+  });
 
   return (
     <section className="organizations-workspace" aria-labelledby="reports-title">
@@ -230,7 +241,7 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
           </div>
         </article>
         <article className="org-summary-card">
-          <span className="org-summary-icon" style={{ color: "#d9534f" }}>✕</span>
+          <span className="org-summary-icon danger">✕</span>
           <div>
             <span>Rejected returns</span>
             <strong>{rejectedCount}</strong>
@@ -244,11 +255,22 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
             <h2>Periodic Surveillance Directory</h2>
             <p>Epidemiological aggregate returns by disease and administrative jurisdiction.</p>
           </div>
-          <span className="org-count">{reports.length} shown</span>
+          <span className="org-count">{filteredReports.length} shown</span>
         </div>
 
         <div className="org-toolbar">
-          <label className="org-filter" style={{ marginLeft: 0 }}>
+          <label className="org-search">
+            <span aria-hidden="true">⌕</span>
+            <input
+              type="search"
+              placeholder="Search disease, county, or year..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Search surveillance reports"
+            />
+          </label>
+
+          <label className="org-filter push-right">
             <span>Status</span>
             <select
               value={statusFilter}
@@ -285,7 +307,7 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
             <strong style={{ color: "#d9534f" }}>Could not load returns</strong>
             <p>{error}</p>
           </div>
-        ) : reports.length > 0 ? (
+        ) : filteredReports.length > 0 ? (
           <div className="org-table-wrap">
             <table className="org-table">
               <thead>
@@ -301,22 +323,22 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
                 </tr>
               </thead>
               <tbody>
-                {reports.map((r) => (
+                {filteredReports.map((r) => (
                   <tr key={r.id}>
                     <td data-label="Period">
-                      <strong>
+                      <span className="table-cell-primary">
                         {r.periodYear}-{r.periodType === "WEEKLY" ? `W${String(r.periodUnit).padStart(2, "0")}` : `M${String(r.periodUnit).padStart(2, "0")}`}
-                      </strong>
-                      <small style={{ display: "block", color: "#82919a" }}>{r.periodType}</small>
+                      </span>
+                      <span className="table-cell-sub">{r.periodType}</span>
                     </td>
                     <td data-label="Pathogen">
-                      <span>{r.disease?.name || "Pathogen"}</span>
-                      {r.disease?.code && <small style={{ display: "block", color: "#82919a" }}>{r.disease.code}</small>}
+                      <span className="table-cell-primary">{r.disease?.name || "Pathogen"}</span>
+                      {r.disease?.code && <span className="table-cell-sub">{r.disease.code}</span>}
                     </td>
                     <td data-label="Jurisdiction">
-                      <span>{r.county?.name || "County"}</span>
+                      <span className="table-cell-primary">{r.county?.name || "County"}</span>
                       {r.subCounty?.name && (
-                        <small style={{ display: "block", color: "#82919a" }}>{r.subCounty.name}</small>
+                        <span className="table-cell-sub">{r.subCounty.name}</span>
                       )}
                     </td>
                     <td data-label="Suspected">
@@ -326,7 +348,7 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
                       <strong>{r.confirmedCases}</strong>
                     </td>
                     <td data-label="Deaths">
-                      <strong style={{ color: r.deaths > 0 ? "#d9534f" : "inherit" }}>
+                      <strong style={{ color: r.deaths > 0 ? "#b43d35" : "inherit" }}>
                         {r.deaths}
                       </strong>
                     </td>
@@ -335,9 +357,11 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
                         className={`org-status ${
                           r.status === "VERIFIED"
                             ? "is-active"
-                            : r.status === "REJECTED"
-                            ? "is-inactive"
-                            : ""
+                            : r.status === "SUBMITTED"
+                              ? "is-warning"
+                              : r.status === "REJECTED"
+                                ? "is-danger"
+                                : "is-inactive"
                         }`}
                       >
                         <i /> {r.status}
@@ -405,7 +429,7 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
             </div>
 
             <form onSubmit={handleCreateSubmit}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <div className="form-grid-2">
                 <label className="form-field">
                   <span>Disease / Pathogen <b>*</b></span>
                   <select
@@ -460,7 +484,7 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
                 </label>
               )}
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "10px" }}>
+              <div className="form-grid-3">
                 <label className="form-field">
                   <span>Period Type <b>*</b></span>
                   <select
@@ -506,7 +530,7 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
                 </label>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <div className="form-grid-2">
                 <label className="form-field">
                   <span>Suspected Cases</span>
                   <input
@@ -538,7 +562,7 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
                 </label>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <div className="form-grid-2">
                 <label className="form-field">
                   <span>Deaths</span>
                   <input
@@ -628,10 +652,8 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
             </div>
 
             <form onSubmit={handleReviewSubmit}>
-              <div style={{ marginBottom: "12px", background: "#f8fafb", padding: "10px", borderRadius: "6px" }}>
-                <p style={{ margin: "0 0 4px", fontSize: "11px" }}>
-                  <strong>Report Metrics:</strong> Suspected: {reviewingReport.suspectedCases} | Confirmed: {reviewingReport.confirmedCases} | Deaths: {reviewingReport.deaths}
-                </p>
+              <div className="modal-info-box">
+                <strong>Report Metrics:</strong> Suspected: {reviewingReport.suspectedCases} · Confirmed: {reviewingReport.confirmedCases} · Deaths: {reviewingReport.deaths}
               </div>
 
               <label className="form-field">
@@ -664,14 +686,6 @@ export default function ReportsWorkspace({ token, organizationId, permissions }:
                   value={reviewNotes}
                   onChange={(e) => setReviewNotes(e.target.value)}
                   placeholder="Additional audit or epidemiological verification notes..."
-                  style={{
-                    width: "100%",
-                    padding: "8px 10px",
-                    border: "1px solid #e6ecef",
-                    borderRadius: "6px",
-                    fontSize: "11px",
-                    fontFamily: "inherit",
-                  }}
                 />
               </label>
 

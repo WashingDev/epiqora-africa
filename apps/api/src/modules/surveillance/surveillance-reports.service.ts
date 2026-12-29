@@ -165,10 +165,11 @@ export class SurveillanceReportsService {
     const [items, total] = await qb.getManyAndCount();
 
     return {
-      data: items,
+      items,
       total,
       page,
       limit,
+      totalPages: Math.ceil(total / limit),
     };
   }
 

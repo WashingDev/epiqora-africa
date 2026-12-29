@@ -2,7 +2,6 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 
 export class CreateKenyaGeography1794400000000 implements MigrationInterface {
   name = 'CreateKenyaGeography1794400000000';
-
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
       CREATE TABLE "counties" (
@@ -20,7 +19,6 @@ export class CreateKenyaGeography1794400000000 implements MigrationInterface {
         CONSTRAINT "UQ_counties_name" UNIQUE ("name")
       )
     `);
-
     await queryRunner.query(`
       CREATE TABLE "sub_counties" (
         "id" uuid NOT NULL DEFAULT gen_random_uuid(),

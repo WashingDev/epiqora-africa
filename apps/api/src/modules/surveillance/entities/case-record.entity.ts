@@ -1,4 +1,4 @@
-import {
+﻿import {
   Check,
   Column,
   CreateDateColumn,
@@ -20,6 +20,7 @@ import { CaseClassification } from '../enums/case-classification.enum';
 import { CaseOutcome } from '../enums/case-outcome.enum';
 import { Sex } from '../enums/sex.enum';
 import { IngestionSource } from '../enums/ingestion-source.enum';
+import { CaseReviewStatus } from '../enums/case-review-status.enum';
 
 @Entity({ name: 'case_records' })
 @Unique('UQ_case_records_org_tracking_id', ['organizationId', 'caseTrackingId'])
@@ -28,6 +29,7 @@ import { IngestionSource } from '../enums/ingestion-source.enum';
 @Index('IDX_case_records_org_disease', ['organizationId', 'diseaseId'])
 @Index('IDX_case_records_org_county', ['organizationId', 'countyId'])
 @Index('IDX_case_records_classification', ['classification'])
+@Index('IDX_case_records_reviewed_by_membership', ['reviewedByMembershipId', 'organizationId'])
 export class CaseRecord {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -204,6 +206,66 @@ export class CaseRecord {
   @JoinColumn({ name: 'created_by_membership_id' })
   createdByMembership: OrganizationMembership | null;
 
+  @Column({
+    name: 'review_status',
+    type: 'enum',
+    enum: CaseReviewStatus,
+    enumName: 'case_review_status_enum',
+    default: CaseReviewStatus.PENDING,
+  })
+  reviewStatus: CaseReviewStatus;
+
+  @Column({
+    name: 'reviewed_by_user_id',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
+  reviewedByUserId: string | null;
+
+  @Column({
+    name: 'reviewed_by_membership_id',
+    type: 'uuid',
+    nullable: true,
+  })
+  reviewedByMembershipId: string | null;
+
+  @ManyToOne(() => OrganizationMembership, {
+    nullable: true,
+    onDelete: 'RESTRICT',
+  })
+  @JoinColumn([
+    {
+      name: 'reviewed_by_membership_id',
+      referencedColumnName: 'id',
+    },
+    {
+      name: 'organization_id',
+      referencedColumnName: 'organizationId',
+    },
+  ])
+  reviewedByMembership: OrganizationMembership | null;
+
+  @Column({
+    name: 'reviewed_at',
+    type: 'timestamptz',
+    nullable: true,
+  })
+  reviewedAt: Date | null;
+
+  @Column({
+    name: 'review_notes',
+    type: 'text',
+    nullable: true,
+  })
+  reviewNotes: string | null;
+
+  @Column({
+    name: 'rejection_reason',
+    type: 'text',
+    nullable: true,
+  })
+  rejectionReason: string | null;
   @Column({
     type: 'text',
     nullable: true,

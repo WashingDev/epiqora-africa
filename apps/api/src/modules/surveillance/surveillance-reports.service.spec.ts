@@ -1,8 +1,8 @@
-﻿import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 
 import { SurveillanceReportsService } from './surveillance-reports.service';
 import { SurveillanceReport } from './entities/surveillance-report.entity';
@@ -243,6 +243,35 @@ describe('SurveillanceReportsService', () => {
       );
     });
   });
-});
+
+  describe('findReports', () => {
+    it('should return the frontend pagination contract', async () => {
+      const qb: any = {};
+      for (const method of [
+        'leftJoinAndSelect', 'where', 'orderBy',
+        'addOrderBy', 'skip', 'take',
+      ]) {
+        qb[method] = jest.fn().mockReturnValue(qb);
+      }
+      qb.getManyAndCount = jest.fn().mockResolvedValue([[mockReport], 12]);
+
+      reportRepository.createQueryBuilder.mockReturnValue(qb);
+
+      const result = await service.findReports(
+        mockOrgId,
+        { page: 2, limit: 5 } as any,
+      );
+
+      expect(result).toEqual({
+        items: [mockReport],
+        total: 12,
+        page: 2,
+        limit: 5,
+        totalPages: 3,
+      });
+      expect(qb.skip).toHaveBeenCalledWith(5);
+      expect(qb.take).toHaveBeenCalledWith(5);
+    });
+  });});
 
 

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { Test, TestingModule } from '@nestjs/testing';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 
+import { NativeSessionGuard } from '../auth/guards/native-session/native-session.guard';
 import { GeographyController } from './geography.controller';
 import { GeographyService, CountyWithSubCounties } from './geography.service';
 import { County } from './entities/county.entity';
@@ -21,28 +22,34 @@ describe('GeographyController', () => {
     name: 'Westlands',
   };
 
-  beforeEach(async () => {
+  beforeEach(() => {
     service = {
-      findAllCounties: jest.fn<() => Promise<County[]>>().mockResolvedValue([mockCounty as County]),
-      findCountyById: jest.fn<() => Promise<CountyWithSubCounties>>().mockResolvedValue({ ...mockCounty, subCounties: [mockSubCounty as SubCounty] } as CountyWithSubCounties),
-      findSubCountiesByCounty: jest.fn<() => Promise<SubCounty[]>>().mockResolvedValue([mockSubCounty as SubCounty]),
+      findAllCounties: jest
+        .fn<() => Promise<County[]>>()
+        .mockResolvedValue([mockCounty as County]),
+      findCountyById: jest
+        .fn<() => Promise<CountyWithSubCounties>>()
+        .mockResolvedValue({
+          ...mockCounty,
+          subCounties: [mockSubCounty as SubCounty],
+        } as CountyWithSubCounties),
+      findSubCountiesByCounty: jest
+        .fn<() => Promise<SubCounty[]>>()
+        .mockResolvedValue([mockSubCounty as SubCounty]),
     };
 
-    const module: TestingModule = await Test.createTestingModule({
-      controllers: [GeographyController],
-      providers: [
-        {
-          provide: GeographyService,
-          useValue: service,
-        },
-      ],
-    }).compile();
-
-    controller = module.get<GeographyController>(GeographyController);
+    controller = new GeographyController(
+      service as unknown as GeographyService,
+    );
   });
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  it('should apply NativeSessionGuard to the controller', () => {
+    const guards = Reflect.getMetadata(GUARDS_METADATA, GeographyController);
+    expect(guards).toContain(NativeSessionGuard);
   });
 
   it('findAllCounties should delegate to service', async () => {

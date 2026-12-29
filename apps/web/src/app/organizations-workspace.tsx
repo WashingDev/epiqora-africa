@@ -89,7 +89,6 @@ const emptyForm: OrganizationForm = {
 function formatType(type: OrganizationType) {
   return organizationTypes.find((option) => option.value === type)?.label ?? type;
 }
-
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en-KE", {
     day: "numeric",
@@ -275,7 +274,7 @@ export default function OrganizationsWorkspace() {
               aria-label="Search organizations"
             />
           </label>
-          <label className="org-filter">
+          <label className="org-filter push-right">
             <span>Status</span>
             <select
               value={statusFilter}

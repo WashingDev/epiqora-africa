@@ -1,3 +1,5 @@
+import { getApiBaseUrl } from "./api-client";
+
 export type DashboardRole = {
   id: string;
   name: string;
@@ -60,9 +62,7 @@ function parseAssignment(value: unknown): DashboardAssignment {
     throw new Error("The API returned an invalid dashboard membership.");
   }
 
-  if (
-    value.organization.id !== value.organizationId
-  ) {
+  if (value.organization.id !== value.organizationId) {
     throw new Error("The API returned inconsistent organization identifiers.");
   }
 
@@ -76,10 +76,7 @@ function parseAssignment(value: unknown): DashboardAssignment {
 
   const organizationType = value.organization.organizationType;
 
-  if (
-    organizationType !== undefined &&
-    !isString(organizationType)
-  ) {
+  if (organizationType !== undefined && !isString(organizationType)) {
     throw new Error("The API returned an invalid organization type.");
   }
 
@@ -100,21 +97,16 @@ function parseAssignment(value: unknown): DashboardAssignment {
   };
 }
 
-export async function fetchDashboardAssignments(
-  accessToken: string,
-): Promise<DashboardAssignment[]> {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
-
-  if (!apiUrl) {
-    throw new Error("Set NEXT_PUBLIC_API_URL to connect to the Epiqora API.");
-  }
+export async function fetchDashboardAssignments(): Promise<
+  DashboardAssignment[]
+> {
+  const apiUrl = getApiBaseUrl();
 
   const response = await fetch(
     `${apiUrl}/organizations/my-dashboard-context`,
     {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
+      method: "GET",
+      credentials: "include",
       cache: "no-store",
     },
   );
@@ -127,10 +119,7 @@ export async function fetchDashboardAssignments(
 
   const result: unknown = await response.json();
 
-  if (
-    !isRecord(result) ||
-    !Array.isArray(result.data)
-  ) {
+  if (!isRecord(result) || !Array.isArray(result.data)) {
     throw new Error(
       "The API returned an invalid dashboard context response.",
     );

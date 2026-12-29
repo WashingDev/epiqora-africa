@@ -1,8 +1,8 @@
-﻿import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 
 import { CaseRecordsService } from './case-records.service';
 import { CaseRecord } from './entities/case-record.entity';
@@ -14,6 +14,7 @@ import { CaseClassification } from './enums/case-classification.enum';
 import { CaseOutcome } from './enums/case-outcome.enum';
 import { Sex } from './enums/sex.enum';
 import { IngestionSource } from './enums/ingestion-source.enum';
+import { CaseReviewStatus } from './enums/case-review-status.enum';
 
 describe('CaseRecordsService', () => {
   let service: CaseRecordsService;
@@ -61,6 +62,12 @@ describe('CaseRecordsService', () => {
     specimenCollected: false,
     labConfirmed: false,
     ingestionSource: IngestionSource.PORTAL_WEB,
+    reviewStatus: CaseReviewStatus.PENDING,
+    reviewedByUserId: null,
+    reviewedByMembershipId: null,
+    reviewedAt: null,
+    reviewNotes: null,
+    rejectionReason: null,
   };
 
   beforeEach(async () => {
@@ -310,7 +317,224 @@ describe('CaseRecordsService', () => {
         expect.anything(),
       );
     });
+    it('should return a rejected case to pending when corrected and resubmitted', async () => {
+      const existingRecord = {
+        ...mockCaseRecord,
+        reviewStatus: CaseReviewStatus.REJECTED,
+        reviewedByUserId: 'previous-reviewer',
+        reviewedByMembershipId: 'previous-membership',
+        reviewedAt: new Date('2026-12-20T10:00:00Z'),
+        reviewNotes: 'Previous review notes',
+        rejectionReason: 'Missing required documentation.',
+      };
+
+      dataSource.transaction.mockImplementation(async (callback: (manager: EntityManager) => Promise<any>) => {
+        const mockManager = {
+          getRepository: jest.fn().mockReturnValue({
+            findOne: jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue(existingRecord),
+            save: jest.fn().mockImplementation(async (entity) => entity),
+          }),
+        } as unknown as EntityManager;
+        return callback(mockManager);
+      });
+
+      const result = await service.updateCaseRecord(
+        mockOrgId,
+        'case-001',
+        { notes: 'Documentation corrected and resubmitted.' },
+        mockActor,
+      );
+
+      expect(result.reviewStatus).toBe(CaseReviewStatus.PENDING);
+      expect(result.reviewedByUserId).toBeNull();
+      expect(result.reviewedByMembershipId).toBeNull();
+      expect(result.reviewedAt).toBeNull();
+      expect(result.reviewNotes).toBeNull();
+      expect(result.rejectionReason).toBeNull();
+
+      expect(auditLogsService.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'CASE_RECORD_RESUBMITTED',
+          metadata: expect.objectContaining({
+            previousReviewStatus: CaseReviewStatus.REJECTED,
+            previousRejectionReason: 'Missing required documentation.',
+          }),
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('should reopen a verified case for review when edited', async () => {
+      const existingRecord = {
+        ...mockCaseRecord,
+        reviewStatus: CaseReviewStatus.VERIFIED,
+        reviewedByUserId: 'previous-reviewer',
+        reviewedByMembershipId: 'previous-membership',
+        reviewedAt: new Date('2026-12-20T10:00:00Z'),
+        reviewNotes: 'Previously verified.',
+        rejectionReason: null,
+      };
+
+      dataSource.transaction.mockImplementation(async (callback: (manager: EntityManager) => Promise<any>) => {
+        const mockManager = {
+          getRepository: jest.fn().mockReturnValue({
+            findOne: jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue(existingRecord),
+            save: jest.fn().mockImplementation(async (entity) => entity),
+          }),
+        } as unknown as EntityManager;
+        return callback(mockManager);
+      });
+
+      const result = await service.updateCaseRecord(
+        mockOrgId,
+        'case-001',
+        { notes: 'Additional information added.' },
+        mockActor,
+      );
+
+      expect(result.reviewStatus).toBe(CaseReviewStatus.PENDING);
+      expect(result.reviewedByUserId).toBeNull();
+      expect(result.reviewedByMembershipId).toBeNull();
+      expect(result.reviewedAt).toBeNull();
+      expect(result.reviewNotes).toBeNull();
+
+      expect(auditLogsService.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'CASE_RECORD_REOPENED_FOR_REVIEW',
+          metadata: expect.objectContaining({
+            previousReviewStatus: CaseReviewStatus.VERIFIED,
+          }),
+        }),
+        expect.anything(),
+      );
+    });
   });
-});
 
+  describe('reviewCaseRecord', () => {
+    const createReviewTransaction = (record: any) => {
+      dataSource.transaction.mockImplementation(async (callback: (manager: EntityManager) => Promise<any>) => {
+        const mockManager = {
+          getRepository: jest.fn().mockReturnValue({
+            findOne: jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue(record),
+            save: jest.fn().mockImplementation(async (entity) => entity),
+          }),
+        } as unknown as EntityManager;
 
+        return callback(mockManager);
+      });
+    };
+
+    it('should verify a pending case and record reviewer details', async () => {
+      const record = {
+        ...mockCaseRecord,
+        reviewStatus: CaseReviewStatus.PENDING,
+      };
+
+      createReviewTransaction(record);
+
+      const result = await service.reviewCaseRecord(
+        mockOrgId,
+        'case-001',
+        { status: CaseReviewStatus.VERIFIED },
+        mockActor,
+      );
+
+      expect(result.reviewStatus).toBe(CaseReviewStatus.VERIFIED);
+      expect(result.reviewedByUserId).toBe(mockActor.userId);
+      expect(result.reviewedByMembershipId).toBe(mockActor.membershipId);
+      expect(result.reviewedAt).toBeInstanceOf(Date);
+      expect(result.rejectionReason).toBeNull();
+
+      expect(auditLogsService.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'CASE_RECORD_VERIFIED',
+          targetType: 'CASE_RECORD',
+          targetId: 'case-001',
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('should reject a pending case and preserve the rejection reason', async () => {
+      const record = {
+        ...mockCaseRecord,
+        reviewStatus: CaseReviewStatus.PENDING,
+      };
+
+      createReviewTransaction(record);
+
+      const result = await service.reviewCaseRecord(
+        mockOrgId,
+        'case-001',
+        {
+          status: CaseReviewStatus.REJECTED,
+          rejectionReason: 'Missing required laboratory documentation.',
+        },
+        mockActor,
+      );
+
+      expect(result.reviewStatus).toBe(CaseReviewStatus.REJECTED);
+      expect(result.rejectionReason).toBe(
+        'Missing required laboratory documentation.',
+      );
+
+      expect(auditLogsService.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'CASE_RECORD_REJECTED',
+          metadata: expect.objectContaining({
+            rejectionReason: 'Missing required laboratory documentation.',
+          }),
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('should reject a second review when the case is no longer pending', async () => {
+      const record = {
+        ...mockCaseRecord,
+        reviewStatus: CaseReviewStatus.VERIFIED,
+      };
+
+      createReviewTransaction(record);
+
+      await expect(
+        service.reviewCaseRecord(
+          mockOrgId,
+          'case-001',
+          { status: CaseReviewStatus.REJECTED, rejectionReason: 'Incorrect data.' },
+          mockActor,
+        ),
+      ).rejects.toThrow(ConflictException);
+
+      expect(auditLogsService.record).not.toHaveBeenCalled();
+    });
+  });
+  describe('findCaseRecords', () => {
+    it('should return the frontend pagination contract', async () => {
+      const qb: any = {};
+      for (const method of [
+        'leftJoinAndSelect', 'where', 'orderBy',
+        'addOrderBy', 'skip', 'take',
+      ]) {
+        qb[method] = jest.fn().mockReturnValue(qb);
+      }
+      qb.getManyAndCount = jest.fn().mockResolvedValue([[mockCaseRecord], 12]);
+
+      caseRecordRepository.createQueryBuilder.mockReturnValue(qb);
+
+      const result = await service.findCaseRecords(
+        mockOrgId,
+        { page: 2, limit: 5 } as any,
+      );
+
+      expect(result).toEqual({
+        items: [mockCaseRecord],
+        total: 12,
+        page: 2,
+        limit: 5,
+        totalPages: 3,
+      });
+      expect(qb.skip).toHaveBeenCalledWith(5);
+      expect(qb.take).toHaveBeenCalledWith(5);
+    });
+  });});

@@ -14,6 +14,7 @@ import { MembershipRole } from '../src/modules/roles/entities/membership-role.en
 import { Permission } from '../src/modules/roles/entities/permission.entity';
 import { RolePermission } from '../src/modules/roles/entities/role-permission.entity';
 import { AuditLog } from '../src/modules/audit-logs/entities/audit-log.entity';
+import { User } from '../src/modules/auth/entities/user.entity';
 
 import { MembershipRolesService } from '../src/modules/roles/services/membership-roles/membership-roles.service';
 import { AuditLogsService } from '../src/modules/audit-logs/audit-logs.service';
@@ -23,10 +24,10 @@ config({ path: '.env' });
 
 // Integration tests use an explicitly configured, hardcoded test database.
 // Never derive the target database from the development DB_DATABASE setting.
-const INTEGRATION_TEST_DATABASE = 'outbreakwatch_test';
+const INTEGRATION_TEST_DATABASE = 'epiqora_auth_review';
 if (process.env.DB_DATABASE !== INTEGRATION_TEST_DATABASE) {
   throw new Error(
-    'SAFETY CHECK FAILED: Integration tests may only use outbreakwatch_test.',
+    'SAFETY CHECK FAILED: Integration tests may only use epiqora_auth_review.',
   );
 }
 
@@ -59,6 +60,7 @@ const testDataSource = new DataSource({
     MembershipRole,
     RolePermission,
     AuditLog,
+    User,
   ],
   synchronize: false,
   migrationsRun: false,
@@ -157,7 +159,7 @@ describe('Membership role PostgreSQL transaction integration', () => {
     const [{ current_database: databaseName }] =
       await testDataSource.query('SELECT current_database()');
 
-    if (databaseName !== 'outbreakwatch_test') {
+    if (databaseName !== INTEGRATION_TEST_DATABASE) {
       throw new Error(
         `Connected to unexpected database: ${databaseName}`,
       );
@@ -167,9 +169,9 @@ describe('Membership role PostgreSQL transaction integration', () => {
       'SELECT COUNT(*)::int AS count FROM typeorm_migrations',
     );
 
-    if (migrationRows[0].count !== 6) {
+    if (migrationRows[0].count !== 12) {
       throw new Error(
-        'Expected all six database migrations before integration tests.',
+        'Expected all twelve database migrations before integration tests.',
       );
     }
 

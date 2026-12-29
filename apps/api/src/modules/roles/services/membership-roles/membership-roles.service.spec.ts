@@ -210,52 +210,6 @@ describe('MembershipRolesService', () => {
     expect(service).toBeDefined();
   });
 
-  it('should return active role assignments for the authenticated user only', async () => {
-    const assignment = {
-      membershipId,
-      membership,
-      role: systemRole,
-    } as MembershipRole;
-
-    assignmentFindManyMock.mockResolvedValue([assignment]);
-
-    await expect(
-      service.findMyActiveRoleAssignments(actorUserId),
-    ).resolves.toEqual([
-      {
-        membershipId,
-        organizationId,
-        organization: {
-          id: organizationId,
-          name: 'Test Organization',
-          code: 'TEST',
-        },
-        role: {
-          id: roleId,
-          name: 'System Administrator',
-          code: 'SYSTEM_ADMIN',
-        },
-      },
-    ]);
-
-    expect(assignmentFindManyMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          membership: {
-            keycloakUserId: actorUserId,
-            status: MembershipStatus.ACTIVE,
-            organization: {
-              isActive: true,
-            },
-          },
-          role: {
-            isActive: true,
-          },
-        },
-      }),
-    );
-  });
-
   it('should return active role assignments for a native user', async () => {
     const assignment = {
       id: 'assignment-native',
@@ -299,6 +253,57 @@ describe('MembershipRolesService', () => {
         where: {
           membership: {
             userId: actorUserId,
+            status: MembershipStatus.ACTIVE,
+            organization: {
+              isActive: true,
+            },
+          },
+          role: {
+            isActive: true,
+          },
+        },
+      }),
+    );
+  });
+    it('should return active role assignments scoped to an organization', async () => {
+    const assignedAt = new Date('2026-01-01T00:00:00Z');
+
+    const assignment = {
+      id: assignmentId,
+      organizationId,
+      membershipId,
+      roleId,
+      assignedAt,
+      membership: {
+        id: membershipId,
+      },
+      role: systemRole,
+    } as MembershipRole;
+
+    assignmentFindManyMock.mockResolvedValue([assignment]);
+
+    await expect(
+      service.findOrganizationRoleAssignments(organizationId),
+    ).resolves.toEqual([
+      {
+        id: assignmentId,
+        organizationId,
+        membershipId,
+        roleId,
+        assignedAt,
+        role: {
+          id: roleId,
+          name: 'System Administrator',
+          code: 'SYSTEM_ADMIN',
+        },
+      },
+    ]);
+
+    expect(assignmentFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          organizationId,
+          membership: {
             status: MembershipStatus.ACTIVE,
             organization: {
               isActive: true,

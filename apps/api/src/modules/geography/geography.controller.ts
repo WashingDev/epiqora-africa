@@ -6,11 +6,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
+import { NativeSessionGuard } from '../auth/guards/native-session/native-session.guard';
 import { GeographyService } from './geography.service';
 
 @Controller('geography')
-@UseGuards(JwtAuthGuard)
+@UseGuards(NativeSessionGuard)
 export class GeographyController {
   constructor(private readonly geographyService: GeographyService) {}
 

@@ -9,39 +9,46 @@ import { App } from 'supertest/types';
 
 import { AppModule } from './../src/app.module';
 import { configureApp } from './../src/configure-app';
-import { JwtAuthGuard } from './../src/modules/auth/guards/jwt-auth/jwt-auth.guard';
+import { NativeSessionGuard } from './../src/modules/auth/guards/native-session/native-session.guard';
 import { OrganizationMembershipsService } from './../src/modules/organization-memberships/organization-memberships.service';
 
 describe('AppController and OrganizationsController (e2e)', () => {
   let app: INestApplication<App>;
 
-  const testToken = 'e2e-test-token';
+  const testSessionToken = 'e2e-test-session';
   const organizationId = '550e8400-e29b-41d4-a716-446655440000';
 
   beforeEach(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
-      .overrideGuard(JwtAuthGuard)
+      .overrideGuard(NativeSessionGuard)
       .useValue({
         canActivate: (context: ExecutionContext) => {
           const request = context.switchToHttp().getRequest<{
-            headers: { authorization?: string };
-            user?: { id: string };
+            headers: { cookie?: string };
+            user?: { id: string; email: string };
           }>();
 
-          if (request.headers.authorization !== `Bearer ${testToken}`) {
+          if (
+            !request.headers.cookie?.includes(
+              `epiqora_session=${testSessionToken}`,
+            )
+          ) {
             throw new UnauthorizedException();
           }
 
-          request.user = { id: 'e2e-user-1' };
+          request.user = {
+            id: 'e2e-user-1',
+            email: 'e2e@epiqora.test',
+          };
 
           return true;
         },
       })
       .overrideProvider(OrganizationMembershipsService)
       .useValue({
-        findActiveMembership: async () => null,
+        findActiveMembershipByUserId: async () => null,
       })
       .compile();
 
@@ -68,14 +75,14 @@ describe('AppController and OrganizationsController (e2e)', () => {
   it('should reject an authenticated request without organization context', () => {
     return request(app.getHttpServer())
       .get('/api/v1/organizations/memberships')
-      .set('Authorization', `Bearer ${testToken}`)
+      .set('Cookie', `epiqora_session=${testSessionToken}`)
       .expect(400);
   });
 
   it('should reject a user without an active organization membership', () => {
     return request(app.getHttpServer())
       .get('/api/v1/organizations/memberships')
-      .set('Authorization', `Bearer ${testToken}`)
+      .set('Cookie', `epiqora_session=${testSessionToken}`)
       .set('X-Organization-Id', organizationId)
       .expect(403);
   });

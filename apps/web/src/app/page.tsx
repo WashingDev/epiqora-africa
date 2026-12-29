@@ -1,4 +1,5 @@
-﻿import Link from "next/link";
+import Image from "next/image";
+import Link from "next/link";
 
 const capabilities = [
   {
@@ -29,11 +30,7 @@ export default function Home() {
     <main className="public-home">
       <header className="public-header">
         <Link href="/" className="public-brand" aria-label="Epiqora Africa home">
-          <span className="public-brand-mark">E</span>
-          <span className="public-brand-name">
-            epiqora<span>.</span>
-            <small>AFRICA</small>
-          </span>
+          <Image src="/epiqora-logo.png" alt="Epiqora Africa — Outbreak Intelligence" width={1536} height={1024} priority className="public-brand-image" />
         </Link>
 
         <nav className="public-nav" aria-label="Main navigation">
@@ -193,6 +190,21 @@ export default function Home() {
         </div>
       </section>
 
+      <section className="public-workflow" aria-labelledby="workflow-title">
+        <div className="public-workflow-heading">
+          <div>
+            <div className="public-eyebrow">FROM SIGNAL TO ACTION</div>
+            <h2 id="workflow-title">A clearer path through complex health information.</h2>
+          </div>
+          <p>Public-health decisions need more than scattered reports. Epiqora is being shaped around a connected, institution-led workflow.</p>
+        </div>
+        <div className="public-workflow-steps">
+          <article><span className="public-workflow-number">01</span><div className="public-workflow-icon">⌁</div><h3>Bring information together</h3><p>Organize surveillance information in a consistent institutional workspace.</p><small>INFORMATION</small></article>
+          <article><span className="public-workflow-number">02</span><div className="public-workflow-icon">◉</div><h3>Understand emerging signals</h3><p>Build the foundations for clearer analysis and responsible early warning.</p><small>INTELLIGENCE</small></article>
+          <article><span className="public-workflow-number">03</span><div className="public-workflow-icon">↗</div><h3>Coordinate informed action</h3><p>Support teams as they organize response responsibilities and next steps.</p><small>COORDINATION</small></article>
+        </div>
+        <div className="public-workflow-footnote"><span>Designed for institutional oversight</span><span>Human review remains central to consequential decisions</span></div>
+      </section>
       <section className="public-vision" id="vision">
         <div className="public-vision-content">
           <div className="public-eyebrow">OUR DIRECTION</div>
@@ -218,11 +230,7 @@ export default function Home() {
 
       <footer className="public-footer">
         <Link href="/" className="public-brand public-footer-brand">
-          <span className="public-brand-mark">E</span>
-          <span className="public-brand-name">
-            epiqora<span>.</span>
-            <small>AFRICA</small>
-          </span>
+          <Image src="/epiqora-logo.png" alt="Epiqora Africa — Outbreak Intelligence" width={1536} height={1024} priority className="public-brand-image" />
         </Link>
 
         <p>Early warning. Informed action.</p>

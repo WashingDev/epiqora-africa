@@ -19,65 +19,6 @@ export class MembershipRolesService {
     private readonly auditLogsService: AuditLogsService,
   ) {}
 
-  async findMyActiveRoleAssignments(keycloakUserId: string) {
-    const assignments = await this.dataSource
-      .getRepository(MembershipRole)
-      .find({
-        select: {
-          membership: {
-            id: true,
-            organizationId: true,
-            organization: {
-              id: true,
-              name: true,
-              code: true,
-            },
-          },
-          role: {
-            id: true,
-            name: true,
-            code: true,
-          },
-        },
-        where: {
-          membership: {
-            keycloakUserId,
-            status: MembershipStatus.ACTIVE,
-            organization: {
-              isActive: true,
-            },
-          },
-          role: {
-            isActive: true,
-          },
-        },
-        relations: {
-          membership: {
-            organization: true,
-          },
-          role: true,
-        },
-        order: {
-          assignedAt: 'ASC',
-        },
-      });
-
-    return assignments.map((assignment) => ({
-      membershipId: assignment.membership.id,
-      organizationId: assignment.membership.organizationId,
-      organization: {
-        id: assignment.membership.organization.id,
-        name: assignment.membership.organization.name,
-        code: assignment.membership.organization.code,
-      },
-      role: {
-        id: assignment.role.id,
-        name: assignment.role.name,
-        code: assignment.role.code,
-      },
-    }));
-  }
-
   /**
    * Assigns an active role to an active organization membership.
    *
@@ -138,6 +79,63 @@ export class MembershipRolesService {
         name: assignment.membership.organization.name,
         code: assignment.membership.organization.code,
       },
+      role: {
+        id: assignment.role.id,
+        name: assignment.role.name,
+        code: assignment.role.code,
+      },
+    }));
+  }
+    /**
+   * Returns active role assignments for active memberships
+   * within the specified organization.
+   */
+  async findOrganizationRoleAssignments(organizationId: string) {
+    const assignments = await this.dataSource
+      .getRepository(MembershipRole)
+      .find({
+        select: {
+          id: true,
+          organizationId: true,
+          membershipId: true,
+          roleId: true,
+          assignedAt: true,
+          membership: {
+            id: true,
+          },
+          role: {
+            id: true,
+            name: true,
+            code: true,
+          },
+        },
+        where: {
+          organizationId,
+          membership: {
+            status: MembershipStatus.ACTIVE,
+            organization: {
+              isActive: true,
+            },
+          },
+          role: {
+            isActive: true,
+          },
+        },
+        relations: {
+          membership: true,
+          role: true,
+        },
+        order: {
+          assignedAt: 'ASC',
+        },
+      });
+
+    return assignments.map((assignment) => ({
+      id: assignment.id,
+      organizationId: assignment.organizationId,
+      membershipId: assignment.membershipId,
+      roleId: assignment.roleId,
+      assignedAt: assignment.assignedAt,
       role: {
         id: assignment.role.id,
         name: assignment.role.name,

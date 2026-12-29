@@ -7,32 +7,32 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 
-import { OrganizationMembershipsService } from '../../organization-memberships.service';
+import { OrganizationMembershipsService } from '../../../organization-memberships/organization-memberships.service';
 
-interface AuthenticatedUser {
+interface NativeAuthenticatedUser {
   id: string;
 }
 
-export interface OrganizationRequestContext {
+export interface NativeOrganizationContext {
   organizationId: string;
   membershipId: string;
 }
 
-interface OrganizationContextRequest {
+interface NativeOrganizationContextRequest {
   headers: Record<string, string | string[] | undefined>;
-  user?: AuthenticatedUser;
-  organizationContext?: OrganizationRequestContext;
+  user?: NativeAuthenticatedUser;
+  organizationContext?: NativeOrganizationContext;
 }
 
 @Injectable()
-export class OrganizationContextGuard implements CanActivate {
+export class NativeOrganizationContextGuard implements CanActivate {
   constructor(
     private readonly membershipsService: OrganizationMembershipsService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request =
-      context.switchToHttp().getRequest<OrganizationContextRequest>();
+      context.switchToHttp().getRequest<NativeOrganizationContextRequest>();
 
     // Authentication must happen before organization authorization.
     if (!request.user?.id) {
@@ -55,7 +55,6 @@ export class OrganizationContextGuard implements CanActivate {
 
     const organizationId = organizationHeader.trim();
 
-    // Organization IDs are UUIDs in the Epiqora database.
     const uuidRegex =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -66,7 +65,7 @@ export class OrganizationContextGuard implements CanActivate {
     }
 
     const membership =
-      await this.membershipsService.findActiveMembership(
+      await this.membershipsService.findActiveMembershipByUserId(
         organizationId,
         request.user.id,
       );

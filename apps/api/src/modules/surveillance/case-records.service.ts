@@ -15,6 +15,8 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { CreateCaseRecordDto } from './dto/create-case-record.dto';
 import { UpdateCaseRecordDto } from './dto/update-case-record.dto';
 import { QueryCaseRecordsDto } from './dto/query-case-records.dto';
+import { ReviewCaseRecordDto } from './dto/review-case-record.dto';
+import { CaseReviewStatus } from './enums/case-review-status.enum';
 
 export interface CaseRecordActorContext {
   userId: string;
@@ -109,6 +111,12 @@ export class CaseRecordsService {
         organizationId,
         createdByUserId: actor.userId,
         createdByMembershipId: actor.membershipId ?? null,
+        reviewStatus: CaseReviewStatus.PENDING,
+        reviewedByUserId: null,
+        reviewedByMembershipId: null,
+        reviewedAt: null,
+        reviewNotes: null,
+        rejectionReason: null,
       });
 
       const saved = await repository.save(caseRecord);
@@ -188,10 +196,11 @@ export class CaseRecordsService {
     const [items, total] = await qb.getManyAndCount();
 
     return {
-      data: items,
+      items,
       total,
       page,
       limit,
+      totalPages: Math.ceil(total / limit),
     };
   }
 
@@ -233,14 +242,69 @@ export class CaseRecordsService {
         throw new NotFoundException(`Case record with ID '${id}' was not found.`);
       }
 
+      const updatedFields = Object.keys(dto);
+
+      if (updatedFields.length === 0) {
+        return record;
+      }
+
       const previousClassification = record.classification;
+      const previousReviewStatus = record.reviewStatus;
+      const previousRejectionReason = record.rejectionReason;
+      const previousReviewedByUserId = record.reviewedByUserId;
+      const previousReviewedAt = record.reviewedAt;
+
       const isReclassified =
-        dto.classification && dto.classification !== previousClassification;
+        dto.classification !== undefined &&
+        dto.classification !== previousClassification;
 
       Object.assign(record, dto);
+
+      const requiresNewReview =
+        previousReviewStatus === CaseReviewStatus.REJECTED ||
+        previousReviewStatus === CaseReviewStatus.VERIFIED;
+
+      if (requiresNewReview) {
+        record.reviewStatus = CaseReviewStatus.PENDING;
+        record.reviewedByUserId = null;
+        record.reviewedByMembershipId = null;
+        record.reviewedAt = null;
+        record.reviewNotes = null;
+        record.rejectionReason = null;
+      }
+
       const updated = await repository.save(record);
 
-      if (isReclassified) {
+      if (requiresNewReview) {
+        await this.auditLogsService.record(
+          {
+            organizationId,
+            actorUserId: actor.userId,
+            action:
+              previousReviewStatus === CaseReviewStatus.REJECTED
+                ? 'CASE_RECORD_RESUBMITTED'
+                : 'CASE_RECORD_REOPENED_FOR_REVIEW',
+            targetType: 'CASE_RECORD',
+            targetId: updated.id,
+            metadata: {
+              caseTrackingId: updated.caseTrackingId,
+              previousReviewStatus,
+              newReviewStatus: updated.reviewStatus,
+              previousRejectionReason,
+              previousReviewedByUserId,
+              previousReviewedAt,
+              updatedFields,
+              ...(isReclassified
+                ? {
+                    previousClassification,
+                    newClassification: updated.classification,
+                  }
+                : {}),
+            },
+          },
+          manager,
+        );
+      } else if (isReclassified) {
         await this.auditLogsService.record(
           {
             organizationId,
@@ -253,6 +317,7 @@ export class CaseRecordsService {
               newClassification: updated.classification,
               caseTrackingId: updated.caseTrackingId,
               labConfirmed: updated.labConfirmed,
+              updatedFields,
             },
           },
           manager,
@@ -267,12 +332,83 @@ export class CaseRecordsService {
             targetId: updated.id,
             metadata: {
               caseTrackingId: updated.caseTrackingId,
-              updatedFields: Object.keys(dto),
+              updatedFields,
             },
           },
           manager,
         );
       }
+
+      return updated;
+    });
+  }
+
+  async reviewCaseRecord(
+    organizationId: string,
+    id: string,
+    dto: ReviewCaseRecordDto,
+    actor: CaseRecordActorContext,
+  ): Promise<CaseRecord> {
+    return this.dataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(CaseRecord);
+
+      const record = await repository.findOne({
+        where: { id, organizationId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!record) {
+        throw new NotFoundException(`Case record with ID '${id}' was not found.`);
+      }
+
+      if (record.reviewStatus !== CaseReviewStatus.PENDING) {
+        throw new ConflictException(
+          'Only pending case records can be reviewed. Correct and resubmit the case if another review is required.',
+        );
+      }
+
+      if (
+        dto.status === CaseReviewStatus.REJECTED &&
+        !dto.rejectionReason?.trim()
+      ) {
+        throw new BadRequestException(
+          'A rejection reason is required when rejecting a case record.',
+        );
+      }
+
+      record.reviewStatus = dto.status;
+      record.reviewedByUserId = actor.userId;
+      record.reviewedByMembershipId = actor.membershipId ?? null;
+      record.reviewedAt = new Date();
+      record.reviewNotes = dto.notes ?? null;
+      record.rejectionReason =
+        dto.status === CaseReviewStatus.REJECTED
+          ? dto.rejectionReason!.trim()
+          : null;
+
+      const updated = await repository.save(record);
+
+      await this.auditLogsService.record(
+        {
+          organizationId,
+          actorUserId: actor.userId,
+          action:
+            dto.status === CaseReviewStatus.VERIFIED
+              ? 'CASE_RECORD_VERIFIED'
+              : 'CASE_RECORD_REJECTED',
+          targetType: 'CASE_RECORD',
+          targetId: updated.id,
+          metadata: {
+            caseTrackingId: updated.caseTrackingId,
+            reviewStatus: updated.reviewStatus,
+            rejectionReason: updated.rejectionReason,
+            reviewNotes: updated.reviewNotes,
+            reviewedByMembershipId: updated.reviewedByMembershipId,
+            reviewedAt: updated.reviewedAt,
+          },
+        },
+        manager,
+      );
 
       return updated;
     });

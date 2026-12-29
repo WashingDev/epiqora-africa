@@ -7,6 +7,7 @@ import { RolesModule } from '../roles/roles.module';
 
 import { Organization } from './entities/organization.entity';
 import { OrganizationsController } from './organizations.controller';
+import { NativeOrganizationsController } from './native-organizations.controller';
 import { OrganizationsService } from './organizations.service';
 
 @Module({
@@ -16,7 +17,7 @@ import { OrganizationsService } from './organizations.service';
     OrganizationMembershipsModule,
     RolesModule,
   ],
-  controllers: [OrganizationsController],
+  controllers: [OrganizationsController, NativeOrganizationsController],
   providers: [OrganizationsService],
   exports: [OrganizationsService],
 })

@@ -9,13 +9,13 @@ import { Reflector } from '@nestjs/core';
 
 import { EffectivePermissionsService } from '../../services/permissions/effective-permissions.service';
 import { REQUIRED_PERMISSIONS_KEY } from '../../decorators/require-permissions.decorator';
-import type { OrganizationRequestContext } from '../../../organization-memberships/guards/organization-context/organization-context.guard';
+import type { NativeOrganizationContext } from '../../../auth/guards/native-organization-context/native-organization-context.guard';
 
 interface AuthenticatedPermissionRequest {
   user?: {
     id: string;
   };
-  organizationContext?: OrganizationRequestContext;
+  organizationContext?: NativeOrganizationContext;
 }
 
 @Injectable()

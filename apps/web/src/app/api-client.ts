@@ -70,8 +70,8 @@ export type SurveillanceReportItem = {
 export type MembershipItem = {
   id: string;
   organizationId: string;
-  keycloakUserId?: string;
   status: string;
+  joinedAt?: string | null;
   createdAt: string;
 };
 
@@ -81,6 +81,18 @@ export type RoleItem = {
   name: string;
   description?: string;
   permissions?: string[];
+};
+export type MembershipRoleAssignmentItem = {
+  id: string;
+  organizationId: string;
+  membershipId: string;
+  roleId: string;
+  assignedAt: string;
+  role: {
+    id: string;
+    name: string;
+    code: string;
+  };
 };
 
 export type PaginatedResult<T> = {
@@ -92,15 +104,64 @@ export type PaginatedResult<T> = {
 };
 
 export type SurveillanceSummary = {
-  totalCases: number;
-  activeCases: number;
-  totalReports: number;
-  pendingReports: number;
-  totalDiseases: number;
-  totalCounties: number;
+  status: "complete" | "partial" | "unavailable";
+  totalCases: number | null;
+  activeCases: number | null;
+  totalReports: number | null;
+  pendingReports: number | null;
+  totalDiseases: number | null;
+  totalCounties: number | null;
+  failedSources: string[];
 };
 
-function getApiBaseUrl(): string {
+export type AnalyticsSummary = {
+  generatedAt: string;
+  summary: {
+    totalVerifiedCases: number;
+    labConfirmedCases: number;
+  };
+  classification: {
+    suspected: number;
+    probable: number;
+    confirmed: number;
+    discarded: number;
+  };
+  outcomes: {
+    activeUnderTreatment: number;
+    recovered: number;
+    deaths: number;
+    referred: number;
+    unknown: number;
+  };
+  dataQuality: {
+    pending: number;
+    verified: number;
+    rejected: number;
+  };
+  byDisease: Array<{
+    diseaseId: string;
+    diseaseCode: string;
+    diseaseName: string;
+    totalCases: number;
+  }>;
+  byCounty: Array<{
+    countyId: string;
+    countyCode: string;
+    countyName: string;
+    totalCases: number;
+  }>;
+  monthlyTrend: Array<{
+    month: string;
+    totalCases: number;
+  }>;
+};
+const CSRF_COOKIE_NAME = "epiqora_csrf";
+const CSRF_HEADER_NAME = "x-csrf-token";
+const SAFE_HTTP_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+let cachedCsrfToken: string | null = null;
+
+export function getApiBaseUrl(): string {
   const url = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
   if (!url) {
     throw new Error("Set NEXT_PUBLIC_API_URL to connect to the Epiqora API.");
@@ -108,38 +169,105 @@ function getApiBaseUrl(): string {
   return url;
 }
 
-async function request<T>(
+export function setCsrfToken(token: string | null): void {
+  cachedCsrfToken = token;
+}
+
+export function clearCsrfToken(): void {
+  cachedCsrfToken = null;
+}
+
+function readCsrfCookie(): string | null {
+  if (typeof document === "undefined") {
+    return null;
+  }
+
+  const matches = document.cookie
+    .split(";")
+    .map((part) => part.trim())
+    .filter((part) => part.startsWith(`${CSRF_COOKIE_NAME}=`));
+
+  if (matches.length !== 1) {
+    return null;
+  }
+
+  try {
+    return decodeURIComponent(matches[0].slice(CSRF_COOKIE_NAME.length + 1));
+  } catch {
+    return null;
+  }
+}
+
+export async function ensureCsrfToken(forceRefresh = false): Promise<string> {
+  if (!forceRefresh) {
+    const existing = cachedCsrfToken ?? readCsrfCookie();
+    if (existing) {
+      cachedCsrfToken = existing;
+      return existing;
+    }
+  }
+
+  const response = await fetch(`${getApiBaseUrl()}/auth/csrf`, {
+    method: "GET",
+    credentials: "include",
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    throw new Error("Could not obtain a CSRF token for this session.");
+  }
+
+  const data = (await response.json()) as { csrfToken?: unknown };
+  if (typeof data.csrfToken !== "string" || !data.csrfToken) {
+    throw new Error("The API returned an invalid CSRF token response.");
+  }
+
+  cachedCsrfToken = data.csrfToken;
+  return data.csrfToken;
+}
+
+async function parseErrorDetail(response: Response): Promise<string> {
+  let errorDetail = `API error ${response.status}`;
+  try {
+    const errorJson = (await response.json()) as { message?: string | string[] };
+    if (Array.isArray(errorJson.message)) {
+      errorDetail = errorJson.message.join(", ");
+    } else if (typeof errorJson.message === "string") {
+      errorDetail = errorJson.message;
+    }
+  } catch {
+    // ignore parse error
+  }
+  return errorDetail;
+}
+
+export async function apiRequest<T>(
   endpoint: string,
-  token: string,
   organizationId?: string,
   options: RequestInit = {},
 ): Promise<T> {
   const baseUrl = getApiBaseUrl();
+  const method = (options.method ?? "GET").toUpperCase();
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
-    "Content-Type": "application/json",
+    ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
     ...(organizationId ? { "X-Organization-Id": organizationId } : {}),
     ...(options.headers as Record<string, string> | undefined),
   };
 
+  if (!SAFE_HTTP_METHODS.has(method)) {
+    headers[CSRF_HEADER_NAME] = await ensureCsrfToken();
+  }
+
   const response = await fetch(`${baseUrl}${endpoint}`, {
     ...options,
+    method,
+    credentials: "include",
+    cache: "no-store",
     headers,
   });
 
   if (!response.ok) {
-    let errorDetail = `API error ${response.status}`;
-    try {
-      const errorJson = (await response.json()) as { message?: string | string[] };
-      if (Array.isArray(errorJson.message)) {
-        errorDetail = errorJson.message.join(", ");
-      } else if (typeof errorJson.message === "string") {
-        errorDetail = errorJson.message;
-      }
-    } catch {
-      // ignore parse error
-    }
-    throw new Error(errorDetail);
+    throw new Error(await parseErrorDetail(response));
   }
 
   return (await response.json()) as T;
@@ -149,25 +277,45 @@ async function request<T>(
 // Summary & Reference Data
 // ----------------------------------------------------------------------
 
-export async function fetchDiseases(token: string): Promise<Disease[]> {
-  return request<Disease[]>("/diseases", token);
+export async function fetchDiseases(): Promise<Disease[]> {
+  return apiRequest<Disease[]>("/diseases");
 }
 
-export async function fetchCounties(token: string): Promise<County[]> {
-  return request<County[]>("/geography/counties", token);
+export async function fetchCounties(): Promise<County[]> {
+  return apiRequest<County[]>("/geography/counties");
 }
 
-export async function fetchSubCounties(
-  token: string,
-  countyId: string,
-): Promise<SubCounty[]> {
-  return request<SubCounty[]>(`/geography/counties/${encodeURIComponent(countyId)}/sub-counties`, token);
+export async function fetchSubCounties(countyId: string): Promise<SubCounty[]> {
+  return apiRequest<SubCounty[]>(
+    `/geography/counties/${encodeURIComponent(countyId)}/sub-counties`,
+  );
 }
+
 
 export async function fetchSurveillanceSummary(
-  token: string,
   organizationId: string,
 ): Promise<SurveillanceSummary> {
+  const results = await Promise.allSettled([
+    apiRequest<PaginatedResult<CaseRecordItem>>(
+      "/surveillance/cases?limit=1",
+      organizationId,
+    ),
+    apiRequest<PaginatedResult<CaseRecordItem>>(
+      "/surveillance/cases?outcome=ACTIVE_UNDER_TREATMENT&limit=1",
+      organizationId,
+    ),
+    apiRequest<PaginatedResult<SurveillanceReportItem>>(
+      "/surveillance/reports?limit=1",
+      organizationId,
+    ),
+    apiRequest<PaginatedResult<SurveillanceReportItem>>(
+      "/surveillance/reports?status=SUBMITTED&limit=1",
+      organizationId,
+    ),
+    fetchDiseases(),
+    fetchCounties(),
+  ] as const);
+
   const [
     allCases,
     activeCases,
@@ -175,26 +323,58 @@ export async function fetchSurveillanceSummary(
     pendingReports,
     diseases,
     counties,
-  ] = await Promise.all([
-    request<PaginatedResult<CaseRecordItem>>("/surveillance/cases?limit=1", token, organizationId).catch(() => ({ total: 0 })),
-    request<PaginatedResult<CaseRecordItem>>("/surveillance/cases?outcome=ACTIVE_UNDER_TREATMENT&limit=1", token, organizationId).catch(() => ({ total: 0 })),
-    request<PaginatedResult<SurveillanceReportItem>>("/surveillance/reports?limit=1", token, organizationId).catch(() => ({ total: 0 })),
-    request<PaginatedResult<SurveillanceReportItem>>("/surveillance/reports?status=SUBMITTED&limit=1", token, organizationId).catch(() => ({ total: 0 })),
-    fetchDiseases(token).catch(() => [] as Disease[]),
-    fetchCounties(token).catch(() => [] as County[]),
-  ]);
+  ] = results;
+
+  const sourceNames = [
+    "All cases",
+    "Active cases",
+    "All reports",
+    "Pending reports",
+    "Diseases",
+    "Counties",
+  ];
+
+  const successfulCount = results.filter(
+    (result) => result.status === "fulfilled",
+  ).length;
+
+  const failedSources = results.flatMap((result, index) =>
+    result.status === "rejected" ? [sourceNames[index]] : [],
+  );
+
+  const status: SurveillanceSummary["status"] =
+    successfulCount === results.length
+      ? "complete"
+      : successfulCount === 0
+        ? "unavailable"
+        : "partial";
 
   return {
-    totalCases: allCases.total,
-    activeCases: activeCases.total,
-    totalReports: allReports.total,
-    pendingReports: pendingReports.total,
-    totalDiseases: diseases.length,
-    totalCounties: counties.length,
+    status,
+    totalCases:
+      allCases.status === "fulfilled" ? allCases.value.total : null,
+    activeCases:
+      activeCases.status === "fulfilled" ? activeCases.value.total : null,
+    totalReports:
+      allReports.status === "fulfilled" ? allReports.value.total : null,
+    pendingReports:
+      pendingReports.status === "fulfilled"
+        ? pendingReports.value.total
+        : null,
+    totalDiseases:
+      diseases.status === "fulfilled" ? diseases.value.length : null,
+    totalCounties:
+      counties.status === "fulfilled" ? counties.value.length : null,
+    failedSources,
   };
 }
 
 // ----------------------------------------------------------------------
+export async function fetchAnalytics(
+  organizationId: string,
+): Promise<AnalyticsSummary> {
+  return apiRequest<AnalyticsSummary>("/surveillance/analytics", organizationId);
+}
 // Case Records
 // ----------------------------------------------------------------------
 
@@ -208,7 +388,6 @@ export type CaseQueryParams = {
 };
 
 export async function fetchCaseRecords(
-  token: string,
   organizationId: string,
   params: CaseQueryParams = {},
 ): Promise<PaginatedResult<CaseRecordItem>> {
@@ -221,9 +400,8 @@ export async function fetchCaseRecords(
   if (params.outcome) searchParams.set("outcome", params.outcome);
 
   const query = searchParams.toString();
-  return request<PaginatedResult<CaseRecordItem>>(
+  return apiRequest<PaginatedResult<CaseRecordItem>>(
     `/surveillance/cases${query ? `?${query}` : ""}`,
-    token,
     organizationId,
   );
 }
@@ -248,11 +426,10 @@ export type CreateCaseInput = {
 };
 
 export async function createCaseRecord(
-  token: string,
   organizationId: string,
   input: CreateCaseInput,
 ): Promise<CaseRecordItem> {
-  return request<CaseRecordItem>("/surveillance/cases", token, organizationId, {
+  return apiRequest<CaseRecordItem>("/surveillance/cases", organizationId, {
     method: "POST",
     body: JSON.stringify(input),
   });
@@ -267,14 +444,12 @@ export type UpdateCaseInput = {
 };
 
 export async function updateCaseRecord(
-  token: string,
   organizationId: string,
   id: string,
   input: UpdateCaseInput,
 ): Promise<CaseRecordItem> {
-  return request<CaseRecordItem>(
+  return apiRequest<CaseRecordItem>(
     `/surveillance/cases/${encodeURIComponent(id)}`,
-    token,
     organizationId,
     {
       method: "PATCH",
@@ -298,7 +473,6 @@ export type ReportQueryParams = {
 };
 
 export async function fetchSurveillanceReports(
-  token: string,
   organizationId: string,
   params: ReportQueryParams = {},
 ): Promise<PaginatedResult<SurveillanceReportItem>> {
@@ -312,9 +486,8 @@ export async function fetchSurveillanceReports(
   if (params.periodYear) searchParams.set("periodYear", String(params.periodYear));
 
   const query = searchParams.toString();
-  return request<PaginatedResult<SurveillanceReportItem>>(
+  return apiRequest<PaginatedResult<SurveillanceReportItem>>(
     `/surveillance/reports${query ? `?${query}` : ""}`,
-    token,
     organizationId,
   );
 }
@@ -334,11 +507,10 @@ export type CreateReportInput = {
 };
 
 export async function createSurveillanceReport(
-  token: string,
   organizationId: string,
   input: CreateReportInput,
 ): Promise<SurveillanceReportItem> {
-  return request<SurveillanceReportItem>("/surveillance/reports", token, organizationId, {
+  return apiRequest<SurveillanceReportItem>("/surveillance/reports", organizationId, {
     method: "POST",
     body: JSON.stringify(input),
   });
@@ -351,14 +523,12 @@ export type ReviewReportInput = {
 };
 
 export async function reviewSurveillanceReport(
-  token: string,
   organizationId: string,
   id: string,
   input: ReviewReportInput,
 ): Promise<SurveillanceReportItem> {
-  return request<SurveillanceReportItem>(
+  return apiRequest<SurveillanceReportItem>(
     `/surveillance/reports/${encodeURIComponent(id)}/review`,
-    token,
     organizationId,
     {
       method: "PATCH",
@@ -371,22 +541,87 @@ export async function reviewSurveillanceReport(
 // Organization Administration (Members & Roles)
 // ----------------------------------------------------------------------
 
+export type CreateInvitationResponse = {
+  created: boolean;
+  invitation: {
+    id: string;
+    email: string;
+    roleId: string;
+    expiresAt: string;
+  };
+  token: string;
+};
+
+export async function createInvitation(
+  organizationId: string,
+  email: string,
+  roleId: string,
+): Promise<CreateInvitationResponse> {
+  return apiRequest<CreateInvitationResponse>(
+    "/native/organizations/invitations",
+    organizationId,
+    {
+      method: "POST",
+      body: JSON.stringify({ email, roleId }),
+    },
+  );
+}
 export async function fetchMemberships(
-  token: string,
   organizationId: string,
   page = 1,
   limit = 20,
 ): Promise<{ data: MembershipItem[]; total: number }> {
-  return request<{ data: MembershipItem[]; total: number }>(
+  return apiRequest<{ data: MembershipItem[]; total: number }>(
     `/organizations/memberships?page=${page}&limit=${limit}`,
-    token,
     organizationId,
   );
 }
 
 export async function fetchRoles(
-  token: string,
   organizationId: string,
 ): Promise<RoleItem[]> {
-  return request<RoleItem[]>("/organizations/roles", token, organizationId);
+  return apiRequest<RoleItem[]>("/organizations/roles", organizationId);
+}
+export async function fetchMembershipRoleAssignments(
+  organizationId: string,
+): Promise<MembershipRoleAssignmentItem[]> {
+  return apiRequest<MembershipRoleAssignmentItem[]>(
+    "/organizations/membership-role-assignments",
+    organizationId,
+  );
+}
+
+export async function assignRole(
+  organizationId: string,
+  membershipId: string,
+  roleId: string,
+): Promise<{
+  id: string;
+  organizationId: string;
+  membershipId: string;
+  roleId: string;
+  assignedAt: string;
+}> {
+  return apiRequest(
+    "/organizations/memberships/" + membershipId + "/roles",
+    organizationId,
+    {
+      method: "POST",
+      body: JSON.stringify({ roleId }),
+    },
+  );
+}
+
+export async function removeRole(
+  organizationId: string,
+  membershipId: string,
+  roleId: string,
+): Promise<{ message: string }> {
+  return apiRequest(
+    "/organizations/memberships/" + membershipId + "/roles/" + roleId,
+    organizationId,
+    {
+      method: "DELETE",
+    },
+  );
 }

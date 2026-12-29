@@ -4,7 +4,6 @@ export class ProtectSystemRoleDeletion1794390000000
   implements MigrationInterface
 {
   name = 'ProtectSystemRoleDeletion1794390000000';
-
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
       CREATE OR REPLACE FUNCTION prevent_system_role_deletion()
@@ -19,7 +18,6 @@ export class ProtectSystemRoleDeletion1794390000000
       END;
       $$ LANGUAGE plpgsql
     `);
-
     await queryRunner.query(`
       CREATE TRIGGER "TRG_roles_system_delete_protection"
       BEFORE DELETE
@@ -34,7 +32,6 @@ export class ProtectSystemRoleDeletion1794390000000
       DROP TRIGGER IF EXISTS "TRG_roles_system_delete_protection"
       ON "roles"
     `);
-
     await queryRunner.query(`
       DROP FUNCTION IF EXISTS prevent_system_role_deletion()
     `);

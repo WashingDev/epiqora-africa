@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { Test, TestingModule } from '@nestjs/testing';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 
+import { NativeSessionGuard } from '../auth/guards/native-session/native-session.guard';
 import { DiseasesController } from './diseases.controller';
 import { DiseasesService, ClassificationWithDiseases } from './diseases.service';
 import { Disease } from './entities/disease.entity';
@@ -22,10 +23,14 @@ describe('DiseasesController', () => {
     name: 'Enteric and Waterborne Diseases',
   };
 
-  beforeEach(async () => {
+  beforeEach(() => {
     service = {
-      findAllDiseases: jest.fn<() => Promise<Disease[]>>().mockResolvedValue([mockDisease as Disease]),
-      findDiseaseById: jest.fn<() => Promise<Disease>>().mockResolvedValue(mockDisease as Disease),
+      findAllDiseases: jest
+        .fn<() => Promise<Disease[]>>()
+        .mockResolvedValue([mockDisease as Disease]),
+      findDiseaseById: jest
+        .fn<() => Promise<Disease>>()
+        .mockResolvedValue(mockDisease as Disease),
       findAllClassifications: jest
         .fn<() => Promise<DiseaseClassification[]>>()
         .mockResolvedValue([mockClassification as DiseaseClassification]),
@@ -37,21 +42,16 @@ describe('DiseasesController', () => {
         } as ClassificationWithDiseases),
     };
 
-    const module: TestingModule = await Test.createTestingModule({
-      controllers: [DiseasesController],
-      providers: [
-        {
-          provide: DiseasesService,
-          useValue: service,
-        },
-      ],
-    }).compile();
-
-    controller = module.get<DiseasesController>(DiseasesController);
+    controller = new DiseasesController(service as unknown as DiseasesService);
   });
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  it('should apply NativeSessionGuard to the controller', () => {
+    const guards = Reflect.getMetadata(GUARDS_METADATA, DiseasesController);
+    expect(guards).toContain(NativeSessionGuard);
   });
 
   it('findAllDiseases should delegate to service', async () => {

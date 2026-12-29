@@ -14,7 +14,7 @@ services:
       POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?DB_ADMIN_PASSWORD is required}
 
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:5435:5432"
 
     volumes:
       - outbreakwatch_postgres_data:/var/lib/postgresql/data

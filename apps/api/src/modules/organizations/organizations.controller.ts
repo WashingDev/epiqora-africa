@@ -1,4 +1,5 @@
-﻿import {
+﻿
+import {
   Body,
   Controller,
   DefaultValuePipe,
@@ -13,11 +14,12 @@
   UseGuards,
 } from '@nestjs/common';
 
-import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
+import { NativeSessionGuard } from '../auth/guards/native-session/native-session.guard';
+import { CsrfGuard } from '../auth/guards/csrf/csrf.guard';
 import {
-  OrganizationContextGuard,
-  type OrganizationRequestContext,
-} from '../organization-memberships/guards/organization-context/organization-context.guard';
+  NativeOrganizationContextGuard,
+  type NativeOrganizationContext,
+} from '../auth/guards/native-organization-context/native-organization-context.guard';
 import { OrganizationMembershipsService } from '../organization-memberships/organization-memberships.service';
 import { PermissionsGuard } from '../roles/guards/permissions/permissions.guard';
 import { RequirePermissions } from '../roles/decorators/require-permissions.decorator';
@@ -29,12 +31,13 @@ import { EffectivePermissionsService } from '../roles/services/permissions/effec
 interface AuthenticatedOrganizationRequest {
   user: {
     id: string;
+    email?: string;
   };
-  organizationContext: OrganizationRequestContext;
+  organizationContext: NativeOrganizationContext;
 }
 
 @Controller('organizations')
-@UseGuards(JwtAuthGuard)
+@UseGuards(NativeSessionGuard)
 export class OrganizationsController {
   constructor(
     private readonly rolesService: RolesService,
@@ -61,8 +64,8 @@ export class OrganizationsController {
     const userId = request.user.id;
 
     const [membershipsResult, assignments] = await Promise.all([
-      this.organizationMembershipsService.findMyActiveMemberships(userId),
-      this.membershipRolesService.findMyActiveRoleAssignments(userId),
+      this.organizationMembershipsService.findMyActiveMembershipsByUserId(userId),
+      this.membershipRolesService.findMyActiveRoleAssignmentsByUserId(userId),
     ]);
 
     const data = await Promise.all(
@@ -91,8 +94,9 @@ export class OrganizationsController {
 
     return { data };
   }
+
   @Get('context')
-  @UseGuards(OrganizationContextGuard)
+  @UseGuards(NativeOrganizationContextGuard)
   getOrganizationContext(
     @Req() request: AuthenticatedOrganizationRequest,
   ) {
@@ -105,7 +109,7 @@ export class OrganizationsController {
   }
 
   @Get('roles')
-  @UseGuards(OrganizationContextGuard, PermissionsGuard)
+  @UseGuards(NativeOrganizationContextGuard, PermissionsGuard)
   @RequirePermissions('roles.read')
   findAvailableRoles(
     @Req() request: AuthenticatedOrganizationRequest,
@@ -116,7 +120,7 @@ export class OrganizationsController {
   }
 
   @Get('memberships')
-  @UseGuards(OrganizationContextGuard, PermissionsGuard)
+  @UseGuards(NativeOrganizationContextGuard, PermissionsGuard)
   @RequirePermissions('memberships.read')
   findOrganizationMemberships(
     @Req() request: AuthenticatedOrganizationRequest,
@@ -130,8 +134,23 @@ export class OrganizationsController {
     );
   }
 
+  /**
+   * Returns role assignments for active memberships
+   * within the verified organization.
+   */
+  @Get('membership-role-assignments')
+  @UseGuards(NativeOrganizationContextGuard, PermissionsGuard)
+  @RequirePermissions('roles.read')
+  findOrganizationRoleAssignments(
+    @Req() request: AuthenticatedOrganizationRequest,
+  ) {
+    return this.membershipRolesService.findOrganizationRoleAssignments(
+      request.organizationContext.organizationId,
+    );
+  }
+
   @Post('memberships/:membershipId/roles')
-  @UseGuards(OrganizationContextGuard, PermissionsGuard)
+  @UseGuards(CsrfGuard, NativeOrganizationContextGuard, PermissionsGuard)
   @RequirePermissions('roles.assign')
   async assignRole(
     @Param('membershipId', ParseUUIDPipe) membershipId: string,
@@ -155,7 +174,7 @@ export class OrganizationsController {
   }
 
   @Delete('memberships/:membershipId/roles/:roleId')
-  @UseGuards(OrganizationContextGuard, PermissionsGuard)
+  @UseGuards(CsrfGuard, NativeOrganizationContextGuard, PermissionsGuard)
   @RequirePermissions('roles.assign')
   async removeRole(
     @Param('membershipId', ParseUUIDPipe) membershipId: string,
@@ -174,4 +193,3 @@ export class OrganizationsController {
     };
   }
 }
-

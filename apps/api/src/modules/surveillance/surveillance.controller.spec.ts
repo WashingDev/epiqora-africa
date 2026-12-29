@@ -7,8 +7,9 @@ import {
 } from '@jest/globals';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 
-import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
-import { OrganizationContextGuard } from '../organization-memberships/guards/organization-context/organization-context.guard';
+import { NativeSessionGuard } from '../auth/guards/native-session/native-session.guard';
+import { CsrfGuard } from '../auth/guards/csrf/csrf.guard';
+import { NativeOrganizationContextGuard } from '../auth/guards/native-organization-context/native-organization-context.guard';
 import { PermissionsGuard } from '../roles/guards/permissions/permissions.guard';
 import { REQUIRED_PERMISSIONS_KEY } from '../roles/decorators/require-permissions.decorator';
 import { SurveillanceController } from './surveillance.controller';
@@ -73,12 +74,12 @@ describe('SurveillanceController', () => {
     expect(controller).toBeDefined();
   });
 
-  it('should apply JwtAuthGuard, OrganizationContextGuard, and PermissionsGuard to the controller', () => {
+  it('should apply NativeSessionGuard, NativeOrganizationContextGuard, and PermissionsGuard to the controller', () => {
     const guards = Reflect.getMetadata(GUARDS_METADATA, SurveillanceController);
 
     expect(guards).toEqual([
-      JwtAuthGuard,
-      OrganizationContextGuard,
+      NativeSessionGuard,
+      NativeOrganizationContextGuard,
       PermissionsGuard,
     ]);
   });
@@ -99,7 +100,7 @@ describe('SurveillanceController', () => {
 
     it('should delegate to caseRecordsService.findCaseRecords with organization context', async () => {
       const query = { classification: CaseClassification.CONFIRMED };
-      const expected = { data: [], total: 0, page: 1, limit: 20 };
+      const expected = { items: [], total: 0, page: 1, limit: 20, totalPages: 0 };
       caseRecordsService.findCaseRecords.mockResolvedValue(expected);
 
       const result = await controller.findCases(mockRequest, query as any);
@@ -110,12 +111,17 @@ describe('SurveillanceController', () => {
   });
 
   describe('createCase', () => {
-    it('should require surveillance.submit permission', () => {
+    it('should apply CsrfGuard and require surveillance.submit permission', () => {
+      const guards = Reflect.getMetadata(
+        GUARDS_METADATA,
+        SurveillanceController.prototype.createCase,
+      );
       const permissions = Reflect.getMetadata(
         REQUIRED_PERMISSIONS_KEY,
         SurveillanceController.prototype.createCase,
       );
 
+      expect(guards).toEqual([CsrfGuard]);
       expect(permissions).toEqual(['surveillance.submit']);
     });
 
@@ -169,12 +175,17 @@ describe('SurveillanceController', () => {
   });
 
   describe('updateCase', () => {
-    it('should require surveillance.submit permission', () => {
+    it('should apply CsrfGuard and require surveillance.submit permission', () => {
+      const guards = Reflect.getMetadata(
+        GUARDS_METADATA,
+        SurveillanceController.prototype.updateCase,
+      );
       const permissions = Reflect.getMetadata(
         REQUIRED_PERMISSIONS_KEY,
         SurveillanceController.prototype.updateCase,
       );
 
+      expect(guards).toEqual([CsrfGuard]);
       expect(permissions).toEqual(['surveillance.submit']);
     });
 
@@ -214,7 +225,7 @@ describe('SurveillanceController', () => {
 
     it('should delegate to surveillanceReportsService.findReports', async () => {
       const query = { periodType: PeriodType.WEEKLY };
-      const expected = { data: [], total: 0, page: 1, limit: 20 };
+      const expected = { items: [], total: 0, page: 1, limit: 20, totalPages: 0 };
       surveillanceReportsService.findReports.mockResolvedValue(expected);
 
       const result = await controller.findReports(mockRequest, query as any);
@@ -225,12 +236,17 @@ describe('SurveillanceController', () => {
   });
 
   describe('createReport', () => {
-    it('should require surveillance.submit permission', () => {
+    it('should apply CsrfGuard and require surveillance.submit permission', () => {
+      const guards = Reflect.getMetadata(
+        GUARDS_METADATA,
+        SurveillanceController.prototype.createReport,
+      );
       const permissions = Reflect.getMetadata(
         REQUIRED_PERMISSIONS_KEY,
         SurveillanceController.prototype.createReport,
       );
 
+      expect(guards).toEqual([CsrfGuard]);
       expect(permissions).toEqual(['surveillance.submit']);
     });
 
@@ -284,12 +300,17 @@ describe('SurveillanceController', () => {
   });
 
   describe('reviewReport', () => {
-    it('should require data_quality.review permission', () => {
+    it('should apply CsrfGuard and require data_quality.review permission', () => {
+      const guards = Reflect.getMetadata(
+        GUARDS_METADATA,
+        SurveillanceController.prototype.reviewReport,
+      );
       const permissions = Reflect.getMetadata(
         REQUIRED_PERMISSIONS_KEY,
         SurveillanceController.prototype.reviewReport,
       );
 
+      expect(guards).toEqual([CsrfGuard]);
       expect(permissions).toEqual(['data_quality.review']);
     });
 

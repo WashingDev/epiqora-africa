@@ -5,144 +5,215 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
-import type Keycloak from "keycloak-js";
+import {
+  clearCsrfToken,
+  ensureCsrfToken,
+  getApiBaseUrl,
+  setCsrfToken,
+} from "./api-client";
+
+export type AuthUser = {
+  id: string;
+  email: string;
+  fullName?: string;
+};
 
 type AuthStatus = "loading" | "anonymous" | "authenticated" | "error";
 
 type AuthContextValue = {
   status: AuthStatus;
   error: string | null;
+  user: AuthUser | null;
   userName: string | null;
-  login: () => Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
-  getToken: () => Promise<string>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function getRedirectUri() {
-  const baseUrl =
-    process.env.NEXT_PUBLIC_WEB_URL?.replace(/\/+$/, "") ??
-    window.location.origin;
-  return `${baseUrl}/login`;
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const url = process.env.NEXT_PUBLIC_KEYCLOAK_URL;
-  const realm = process.env.NEXT_PUBLIC_KEYCLOAK_REALM;
-  const clientId = process.env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID;
-  const configurationError =
-    !url || !realm || !clientId
-      ? "Set NEXT_PUBLIC_KEYCLOAK_URL, NEXT_PUBLIC_KEYCLOAK_REALM, and NEXT_PUBLIC_KEYCLOAK_CLIENT_ID to enable sign-in."
-      : null;
+  const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL;
+  const configurationError = !configuredApiUrl
+    ? "Set NEXT_PUBLIC_API_URL to enable Epiqora authentication."
+    : null;
+
   const [status, setStatus] = useState<AuthStatus>(
     configurationError ? "error" : "loading",
   );
   const [error, setError] = useState<string | null>(configurationError);
-  const [userName, setUserName] = useState<string | null>(null);
-  const keycloakRef = useRef<Keycloak | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
 
   useEffect(() => {
-    if (!url || !realm || !clientId) {
+    if (!configuredApiUrl) {
       return;
     }
 
-    const config = { url, realm, clientId };
     let active = true;
 
-    async function initialize() {
+    async function checkSession() {
       try {
-        const { default: KeycloakClient } = await import("keycloak-js");
-        const keycloak = new KeycloakClient(config);
-        keycloak.onAuthLogout = () => {
-          if (active) {
-            setUserName(null);
-            setStatus("anonymous");
-          }
-        };
-
-        const authenticated = await keycloak.init({
-          pkceMethod: "S256",
-          checkLoginIframe: false,
+        const apiUrl = getApiBaseUrl();
+        const response = await fetch(`${apiUrl}/auth/session`, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
         });
 
         if (!active) {
           return;
         }
 
-        keycloakRef.current = keycloak;
-        const name = keycloak.tokenParsed?.name;
-        const username = keycloak.tokenParsed?.preferred_username;
-        setUserName(
-          typeof name === "string"
-            ? name
-            : typeof username === "string"
-              ? username
-              : null,
-        );
-        setStatus(authenticated ? "authenticated" : "anonymous");
+        if (response.status === 401) {
+          clearCsrfToken();
+          setUser(null);
+          setStatus("anonymous");
+          return;
+        }
+
+        if (!response.ok) {
+          setError(
+            `Could not verify your session (API returned ${response.status}).`,
+          );
+          setStatus("error");
+          return;
+        }
+
+        const data = (await response.json()) as {
+          authenticated?: boolean;
+          user?: { id?: string; email?: string; fullName?: string };
+        };
+
+        if (
+          data.authenticated &&
+          typeof data.user?.id === "string" &&
+          typeof data.user?.email === "string"
+        ) {
+          setUser({
+            id: data.user.id,
+            email: data.user.email,
+            ...(typeof data.user.fullName === "string"
+              ? { fullName: data.user.fullName }
+              : {}),
+          });
+          setStatus("authenticated");
+          void ensureCsrfToken().catch(() => undefined);
+          return;
+        }
+
+        clearCsrfToken();
+        setUser(null);
+        setStatus("anonymous");
       } catch {
         if (active) {
           setError(
-            "Could not connect to Keycloak. Check the URL, realm, and browser client configuration.",
+            "Could not connect to the Epiqora API. Check NEXT_PUBLIC_API_URL and confirm the server is running.",
           );
           setStatus("error");
         }
       }
     }
 
-    void initialize();
+    void checkSession();
 
     return () => {
       active = false;
-      keycloakRef.current = null;
     };
-  }, [clientId, realm, url]);
+  }, [configuredApiUrl]);
 
-  const login = useCallback(async () => {
-    const keycloak = keycloakRef.current;
-    if (!keycloak) {
-      throw new Error("The sign-in service is not ready.");
+  const login = useCallback(async (email: string, password: string) => {
+    const apiUrl = getApiBaseUrl();
+
+    const response = await fetch(`${apiUrl}/auth/login`, {
+      method: "POST",
+      credentials: "include",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        email: email.trim().toLowerCase(),
+        password,
+      }),
+    });
+
+    if (!response.ok) {
+      let message = "Invalid email or password.";
+      try {
+        const errorBody = (await response.json()) as {
+          message?: string | string[];
+        };
+        if (Array.isArray(errorBody.message) && errorBody.message.length > 0) {
+          message = errorBody.message.join(", ");
+        } else if (typeof errorBody.message === "string") {
+          message = errorBody.message;
+        }
+      } catch {
+        // Keep generic error message when response has no JSON body.
+      }
+      throw new Error(message);
     }
-    await keycloak.login({ redirectUri: getRedirectUri() });
+
+    const data = (await response.json()) as {
+      authenticated?: boolean;
+      user?: { id?: string; email?: string; fullName?: string };
+      csrfToken?: string;
+    };
+
+    if (
+      !data.authenticated ||
+      typeof data.user?.id !== "string" ||
+      typeof data.user?.email !== "string"
+    ) {
+      throw new Error("The API returned an invalid login response.");
+    }
+
+    if (typeof data.csrfToken === "string" && data.csrfToken) {
+      setCsrfToken(data.csrfToken);
+    } else {
+      await ensureCsrfToken(true);
+    }
+
+    setUser({
+      id: data.user.id,
+      email: data.user.email,
+      ...(typeof data.user.fullName === "string"
+        ? { fullName: data.user.fullName }
+        : {}),
+    });
+    setError(null);
+    setStatus("authenticated");
   }, []);
 
   const logout = useCallback(async () => {
-    const keycloak = keycloakRef.current;
-    if (!keycloak) {
-      throw new Error("The sign-in service is not ready.");
+    const apiUrl = getApiBaseUrl();
+    const csrfToken = await ensureCsrfToken();
+
+    const response = await fetch(`${apiUrl}/auth/logout`, {
+      method: "POST",
+      credentials: "include",
+      cache: "no-store",
+      headers: {
+        "x-csrf-token": csrfToken,
+      },
+    });
+
+    if (!response.ok && response.status !== 401) {
+      throw new Error(`Could not sign out (API returned ${response.status}).`);
     }
-    await keycloak.logout({ redirectUri: getRedirectUri() });
+
+    clearCsrfToken();
+    setUser(null);
+    setStatus("anonymous");
   }, []);
 
-  const getToken = useCallback(async () => {
-    const keycloak = keycloakRef.current;
-    if (!keycloak?.authenticated) {
-      throw new Error("Your sign-in session has expired. Please sign in again.");
-    }
-
-    try {
-      await keycloak.updateToken(30);
-    } catch {
-      setUserName(null);
-      setStatus("anonymous");
-      throw new Error("Your sign-in session has expired. Please sign in again.");
-    }
-
-    if (!keycloak.token) {
-      throw new Error("Keycloak did not provide an access token.");
-    }
-
-    return keycloak.token;
-  }, []);
+  const userName = user?.fullName || user?.email || null;
 
   return (
     <AuthContext.Provider
-      value={{ status, error, userName, login, logout, getToken }}
+      value={{ status, error, user, userName, login, logout }}
     >
       {children}
     </AuthContext.Provider>

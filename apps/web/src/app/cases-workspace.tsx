@@ -16,7 +16,6 @@ import {
 } from "./api-client";
 
 type Props = {
-  token: string;
   organizationId: string;
   permissions: string[];
 };
@@ -24,7 +23,7 @@ type Props = {
 type ClassificationType = "SUSPECTED" | "PROBABLE" | "CONFIRMED" | "DISCARDED";
 type OutcomeType = "ACTIVE_UNDER_TREATMENT" | "RECOVERED" | "DECEASED" | "REFERRED" | "UNKNOWN";
 
-export default function CasesWorkspace({ token, organizationId, permissions }: Props) {
+export default function CasesWorkspace({ organizationId, permissions }: Props) {
   const canSubmit = permissions.includes("surveillance.submit");
 
   const [cases, setCases] = useState<CaseRecordItem[]>([]);
@@ -76,12 +75,12 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
       setError("");
       try {
         const [casesRes, diseasesRes, countiesRes] = await Promise.all([
-          fetchCaseRecords(token, organizationId, {
+          fetchCaseRecords(organizationId, {
             classification: filterClassification || undefined,
             outcome: filterOutcome || undefined,
           }),
-          fetchDiseases(token).catch(() => []),
-          fetchCounties(token).catch(() => []),
+          fetchDiseases().catch(() => []),
+          fetchCounties().catch(() => []),
         ]);
         if (active) {
           setCases(casesRes.items || []);
@@ -101,7 +100,7 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
     return () => {
       active = false;
     };
-  }, [token, organizationId, filterClassification, filterOutcome]);
+  }, [organizationId, filterClassification, filterOutcome]);
 
   // Handle county change in create form to load sub-counties
   async function handleCountyChange(countyId: string) {
@@ -111,7 +110,7 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
       return;
     }
     try {
-      const subs = await fetchSubCounties(token, countyId);
+      const subs = await fetchSubCounties(countyId);
       setSubCounties(subs);
     } catch {
       setSubCounties([]);
@@ -127,7 +126,7 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
     setCreateSubmitting(true);
     setCreateError("");
     try {
-      const newCase = await createCaseRecord(token, organizationId, {
+      const newCase = await createCaseRecord(organizationId, {
         ...createForm,
         subCountyId: createForm.subCountyId || undefined,
         facilityName: createForm.facilityName || undefined,
@@ -158,7 +157,7 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
     setEditSubmitting(true);
     setEditError("");
     try {
-      const updated = await updateCaseRecord(token, organizationId, editingCase.id, {
+      const updated = await updateCaseRecord(organizationId, editingCase.id, {
         classification: editClassification,
         outcome: editOutcome,
         labConfirmed: editLabConfirmed,
@@ -269,7 +268,7 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
             />
           </label>
 
-          <label className="org-filter">
+          <label className="org-filter push-right">
             <span>Classification</span>
             <select
               value={filterClassification}
@@ -328,17 +327,25 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
                 {filteredCases.map((c) => (
                   <tr key={c.id}>
                     <td data-label="Case ID">
-                      <strong>{c.caseTrackingId}</strong>
-                      {c.facilityName && <small style={{ display: "block", color: "#82919a" }}>{c.facilityName}</small>}
+                      <span className="table-cell-primary">{c.caseTrackingId}</span>
+                      {c.facilityName && (
+                        <span className="table-cell-sub">{c.facilityName}</span>
+                      )}
                     </td>
                     <td data-label="Pathogen">
-                      <span>{c.disease?.name || "Unknown Pathogen"}</span>
-                      {c.disease?.code && <small style={{ display: "block", color: "#82919a" }}>{c.disease.code}</small>}
+                      <span className="table-cell-primary">
+                        {c.disease?.name || "Unknown Pathogen"}
+                      </span>
+                      {c.disease?.code && (
+                        <span className="table-cell-sub">{c.disease.code}</span>
+                      )}
                     </td>
                     <td data-label="Location">
-                      <span>{c.county?.name || "County"}</span>
+                      <span className="table-cell-primary">
+                        {c.county?.name || "County"}
+                      </span>
                       {c.subCounty?.name && (
-                        <small style={{ display: "block", color: "#82919a" }}>{c.subCounty.name}</small>
+                        <span className="table-cell-sub">{c.subCounty.name}</span>
                       )}
                     </td>
                     <td data-label="Patient">
@@ -352,9 +359,11 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
                         className={`org-status ${
                           c.classification === "CONFIRMED"
                             ? "is-active"
-                            : c.classification === "DISCARDED"
-                            ? "is-inactive"
-                            : ""
+                            : c.classification === "PROBABLE"
+                              ? "is-info"
+                              : c.classification === "SUSPECTED"
+                                ? "is-warning"
+                                : "is-inactive"
                         }`}
                       >
                         <i /> {c.classification}
@@ -365,9 +374,13 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
                         className={`org-status ${
                           c.outcome === "RECOVERED"
                             ? "is-active"
-                            : c.outcome === "DECEASED"
-                            ? "is-inactive"
-                            : ""
+                            : c.outcome === "ACTIVE_UNDER_TREATMENT"
+                              ? "is-info"
+                              : c.outcome === "REFERRED"
+                                ? "is-warning"
+                                : c.outcome === "DECEASED"
+                                  ? "is-danger"
+                                  : "is-inactive"
                         }`}
                       >
                         {c.outcome.replace(/_/g, " ")}
@@ -448,7 +461,7 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
                 />
               </label>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <div className="form-grid-2">
                 <label className="form-field">
                   <span>Disease / Pathogen <b>*</b></span>
                   <select
@@ -503,7 +516,7 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
                 </label>
               )}
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <div className="form-grid-2">
                 <label className="form-field">
                   <span>Facility Name</span>
                   <input
@@ -533,7 +546,7 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
                 </label>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <div className="form-grid-2">
                 <label className="form-field">
                   <span>Sex</span>
                   <select
@@ -571,7 +584,7 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
                 </label>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <div className="form-grid-2">
                 <label className="form-field">
                   <span>Symptom Onset Date <b>*</b></span>
                   <input
@@ -597,7 +610,7 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
                 </label>
               </div>
 
-              <label className="org-active-toggle" style={{ marginTop: "10px" }}>
+              <label className="org-active-toggle">
                 <input
                   type="checkbox"
                   checked={createForm.labConfirmed}
@@ -694,7 +707,7 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
                 </select>
               </label>
 
-              <label className="org-active-toggle" style={{ margin: "10px 0" }}>
+              <label className="org-active-toggle">
                 <input
                   type="checkbox"
                   checked={editLabConfirmed}
@@ -713,14 +726,6 @@ export default function CasesWorkspace({ token, organizationId, permissions }: P
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
                   placeholder="Record clinical observations, contact tracing or response notes..."
-                  style={{
-                    width: "100%",
-                    padding: "8px 10px",
-                    border: "1px solid #e6ecef",
-                    borderRadius: "6px",
-                    fontSize: "11px",
-                    fontFamily: "inherit",
-                  }}
                 />
               </label>
 
